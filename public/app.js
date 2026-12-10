@@ -1,6 +1,6 @@
 /* global io, AL_CARDS, AL_DECK */
 'use strict';
-const { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE } = AL_CARDS;
+const { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE, equipLimit } = AL_CARDS;
 const { validateDeck, buildStarterDeck, MODES, RARITY_MAX, DECK_SIZE, ALLY_MAX, MAIN_FACTIONS } = AL_DECK;
 
 const $ = (s) => document.querySelector(s);
@@ -67,15 +67,18 @@ document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click
 function cardHTML(cardId, { extra = '', cls = '', attrs = '' } = {}) {
   const c = CARDS[cardId];
   const f = FACTIONS[c.faction];
-  const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}` : c.kind === 'tactic' ? '📜 명령' : '🔒 대응';
+  const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}`
+    : c.kind === 'tactic' ? '📜 명령' : c.kind === 'equip' ? `⚙ 장비 · ${equipLimit(c)}` : '🔒 대응';
   const stats = c.kind === 'ship'
-    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">이동 ${c.move} · 공격 ${c.atkCost}</span><span class="hp">♥ ${c.hp}</span></div>` : '';
+    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">이동 ${c.move} · 공격 ${c.atkCost}</span><span class="hp">♥ ${c.hp}</span></div>`
+    : c.kind === 'equip' ? `<div class="cstats"><span class="atk">⚔ +${c.atk}</span><span class="acts">장착 시</span><span class="hp">♥ +${c.hp}</span></div>` : '';
+  const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
   return `<div class="card r-${c.rarity} ${cls}" style="--fc:${f ? f.color : '#666'}" data-card="${c.id}" ${attrs}>
     <div class="cost">${c.cost}</div>
     ${c.gp ? `<div class="gp">${c.gp}점</div>` : ''}
     <div class="cname">${esc(c.name)}</div>
     <div class="ctype"><span>${kind}</span><span>${f ? f.name : ''} · ${c.rarity}</span></div>
-    ${c.kw && c.kw.length ? `<div class="ckw">${c.kw.join(' · ')}</div>` : ''}
+    ${kwLine ? `<div class="ckw">${kwLine}</div>` : ''}
     <div class="ctext">${esc(c.text || '')}</div>
     ${stats}${extra}
   </div>`;
@@ -89,8 +92,10 @@ function preview(cardId, unit) {
   if (unit) {
     extra = `<div class="small">현재 ⚔ ${unit.atk} / ♥ ${unit.hp} (최대 ${unit.maxHp})${unit.kw.length ? ' · ' + unit.kw.join(', ') : ''}</div>`;
   }
+  const equipHelp = unit && unit.equips.length
+    ? `<div class="kwhelp"><b>장착 장비</b>${unit.equips.map((id) => `<br>⚙ ${esc(CARDS[id].name)} (+${CARDS[id].atk}/+${CARDS[id].hp}${CARDS[id].kw.length ? ', ' + CARDS[id].kw.join(', ') : ''})${CARDS[id].text ? ' — ' + esc(CARDS[id].text) : ''}`).join('')}</div>` : '';
   const typeHelp = c.kind === 'ship' ? `<div class="kwhelp"><b>${TYPES[c.type].name}</b>: 사거리 ${TYPES[c.type].range}${c.type === 'DD' ? ', 같은 턴에 이동·공격 가능' : ''}${c.type === 'CV' ? ', 반격을 받지도 주지도 않음' : ''}</div>` : '';
-  $('#preview').innerHTML = cardHTML(cardId, { extra }) + typeHelp +
+  $('#preview').innerHTML = cardHTML(cardId, { extra }) + typeHelp + equipHelp +
     [...kws].map((k) => `<div class="kwhelp"><b>${k}</b>: ${KEYWORDS[k]}</div>`).join('');
 }
 document.addEventListener('mouseover', (e) => {
@@ -225,7 +230,9 @@ function renderDeckEditor() {
 function renderCollection() {
   const filter = $('#de-filter').value;
   const facs = filter === 'main' ? [editing.main] : filter === 'ally' ? [editing.ally] : [editing.main, editing.ally];
-  const ids = COLLECTIBLE.filter((id) => facs.includes(CARDS[id].faction))
+  const kind = $('#de-kind').value;
+  const kindOk = (c) => kind === 'all' || (kind === 'tactic' ? ['tactic', 'counter'].includes(c.kind) : c.kind === kind);
+  const ids = COLLECTIBLE.filter((id) => facs.includes(CARDS[id].faction) && kindOk(CARDS[id]))
     .sort((a, b) => (CARDS[a].faction === editing.main ? 0 : 1) - (CARDS[b].faction === editing.main ? 0 : 1) || CARDS[a].cost - CARDS[b].cost || CARDS[a].name.localeCompare(CARDS[b].name));
   $('#de-cards').innerHTML = ids.map((id) => {
     const n = editing.cards[id] || 0;
@@ -257,6 +264,7 @@ $('#de-cards').addEventListener('contextmenu', (e) => { const el = e.target.clos
 $('#de-list').addEventListener('click', (e) => { const el = e.target.closest('[data-card]'); if (el) changeCount(el.dataset.card, -1); });
 $('#de-name').addEventListener('input', (e) => { editing.name = e.target.value; $('#de-title').textContent = editing.name; });
 $('#de-filter').addEventListener('change', renderCollection);
+$('#de-kind').addEventListener('change', renderCollection);
 function onFactionChange() {
   editing.main = $('#de-main').value;
   editing.ally = $('#de-ally').value;
@@ -352,6 +360,7 @@ function unitHTML(u, { mine, targets }) {
     <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
     <div class="uname">${esc(u.name)}</div>
     <div class="ukw">${u.kw.join(' ')}</div>
+    ${u.equips.length ? `<div class="ueq" title="${esc(u.equips.map((id) => CARDS[id].name).join(', '))}">${u.equips.map(() => '⚙').join('')}</div>` : ''}
     <div class="ucost">${state || `이동 ${u.move} · 공격 ${u.atkCost}`}</div>
     <div class="atk ${u.atk > c.atk ? 'buffed' : ''}">${u.atk}</div>
     <div class="hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</div>
@@ -365,14 +374,16 @@ function flagHTML(pIdx, targets) {
     <div class="ficon">🚩</div><div class="fhp ${low ? 'low' : ''}">${p.hp}</div><div class="flabel">기함</div></div>`;
 }
 
+// flag: 기함 주인(후방 줄일 때). 기함은 flagPos 칸에 들어가고, 칸 번호(data-pos)는 기함을 포함해 센다.
 function laneHTML(units, { mine, gaps, targets, flag }) {
+  const items = [...units];
+  if (flag !== undefined) items.splice(G().players[flag].flagPos, 0, 'F');
   const parts = [];
-  if (flag !== undefined) parts.push(flagHTML(flag, targets));
-  units.forEach((u, i) => {
+  items.forEach((u, i) => {
     if (gaps) parts.push(`<div class="gap" data-pos="${i}"></div>`);
-    parts.push(unitHTML(u, { mine, targets }));
+    parts.push(u === 'F' ? flagHTML(flag, targets) : unitHTML(u, { mine, targets }));
   });
-  if (gaps) parts.push(`<div class="gap" data-pos="${units.length}"></div>`);
+  if (gaps) parts.push(`<div class="gap" data-pos="${items.length}"></div>`);
   return parts.join('');
 }
 
@@ -533,7 +544,6 @@ function onHandClick(id) {
   const c = CARDS[h.cardId];
   if (c.kind === 'ship') {
     sel = { kind: 'play', id, step: 'pos' };
-    if (!me().rear.length) return choosePos(0);
     return renderGame();
   }
   if (h.targets && h.targets.length) { sel = { kind: 'play', id, step: 'target' }; return renderGame(); }
@@ -592,6 +602,11 @@ $('#rules-body').innerHTML = `
 <table><tr><th>위치</th><th>사거리 1</th><th>사거리 2</th></tr>
 <tr><td>내 후방</td><td>전선의 적 함선</td><td>전선의 적 함선, 적 후방(기함 포함)</td></tr>
 <tr><td>전선</td><td>적 후방(기함 포함)</td><td>적 후방(기함 포함)</td></tr></table>
+<h2>출격 위치</h2>
+<p>후방에는 기함이 한 칸을 차지합니다. 함선을 출격할 때 기함의 왼쪽이든 오른쪽이든 원하는 칸에 놓을 수 있고, 기함도 그만큼 밀립니다. 엄호는 기함을 포함한 양옆을 지킵니다.</p>
+<h2>장비</h2>
+<p>장비 카드는 내 함선 한 척에 장착합니다. 장비의 공격력·체력이 그 함선에 더해지고, 장비에 적힌 키워드(방공, 기습 등)와 효과도 그 함선이 갖게 됩니다.
+장비마다 장착할 수 있는 함종이 정해져 있고(공용 장비는 모든 함종), 어느 진영 함선에든 장착할 수 있습니다. 함선 한 척에 최대 2개까지 장착하며, 함선이 손으로 돌아가거나 격침되면 장비도 사라집니다.</p>
 <h2>키워드</h2>
 ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 <h2>덱</h2>

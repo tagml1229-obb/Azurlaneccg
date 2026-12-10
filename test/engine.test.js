@@ -79,6 +79,56 @@ function setup() {
 }
 console.log('✓ 반격 / 엄호(기함 보호 포함) / 방공');
 
+// 기함 위치: 출격 위치에 따라 기함 왼쪽/오른쪽, 엄호 계산도 기함 칸 기준
+{
+  const g = setup();
+  const pl = g.players[0];
+  pl.fuel = 10;
+  const lane = () => g.rearLane(0).map((x) => (x === 'F' ? 'F' : x.cardId));
+  const give = (id) => { const h = { id: `h${g.seq++}`, cardId: id }; pl.hand.push(h); return h.id; };
+  g.apply(0, { type: 'play', handId: give('mb_hipper'), pos: 0 }); // 기함 왼쪽
+  assert.deepStrictEqual(lane(), ['mb_hipper', 'F']);
+  g.apply(0, { type: 'play', handId: give('mb_z1'), pos: 2 }); // 기함 오른쪽 → 유닛 기함 유닛
+  assert.deepStrictEqual(lane(), ['mb_hipper', 'F', 'mb_z1']);
+  assert.strictEqual(pl.flagPos, 1);
+  // 적 입장에서: 기함은 왼쪽 엄호에 보호, z1은 기함이 사이에 있어 보호 안 됨
+  const atk = g.makeUnit('mb_z1', 1); atk.summoned = false; g.front.units = [atk]; g.front.owner = 1;
+  assert.deepStrictEqual(g.attackTargets(1, atk).sort(), [pl.rear[0].uid, pl.rear[1].uid].sort());
+  // 기함 왼쪽 함선이 격침되면 기함이 다시 맨 왼쪽
+  pl.rear[0].hp = 0; g.cleanup();
+  assert.deepStrictEqual(lane(), ['F', 'mb_z1']);
+  assert.ok(g.attackTargets(1, atk).includes('f0'));
+}
+console.log('✓ 기함 좌우 배치');
+
+// 장비: 함종 제한, 스탯/키워드/효과 부여, 다른 진영 함선에도 장착, 최대 2개
+{
+  const g = setup();
+  const pl = g.players[0];
+  pl.fuel = 20;
+  const give = (id) => { const h = { id: `h${g.seq++}`, cardId: id }; pl.hand.push(h); return h; };
+  const dd = g.makeUnit('nu_gremyashchy', 0); // 노스 유니언 구축함 1/3 (서브 진영 함선)
+  const cl = g.makeUnit('mb_leipzig', 0);
+  pl.rear.push(dd, cl);
+  const torp = give('eq_rn_533quad'); // 구축함 전용 2/1 기습
+  assert.deepStrictEqual(g.view(0).hand.find((h) => h.id === torp.id).targets, [dd.uid], '구축함 전용');
+  assert.throws(() => g.apply(0, { type: 'play', handId: torp.id, target: cl.uid }), RuleError);
+  g.apply(0, { type: 'play', handId: torp.id, target: dd.uid });
+  assert.strictEqual(dd.atk, 3); assert.strictEqual(dd.hp, 4); assert.ok(dd.kw.includes('기습'));
+  assert.ok(!g.canAttack(0, dd) || g.canAttack(0, dd) === '연료가 부족합니다.', '기습 부여로 출격 턴에도 행동 가능');
+  // 부여 효과: 수리 도구(턴 종료 시 1 회복)
+  g.apply(0, { type: 'play', handId: give('eq_rn_toolbox').id, target: dd.uid });
+  dd.hp -= 3;
+  const before = dd.hp;
+  g.apply(0, { type: 'end' });
+  assert.strictEqual(dd.hp, before + 1, '장비 부여 효과');
+  // 장비 2개면 더 못 낌
+  g.current = 0; pl.fuel = 10;
+  assert.ok(!g.cardTargets(0, CARDS.eq_eu_bofors).includes(dd.uid), '최대 2개');
+  assert.ok(g.cardTargets(0, CARDS.eq_eu_bofors).includes(cl.uid), '공용 장비');
+}
+console.log('✓ 장비 (함종 제한, 스탯/키워드/효과 부여, 최대 2개)');
+
 // 4) 무작위 대전 퍼징
 function legalActions(g) {
   const p = g.current;
@@ -121,6 +171,7 @@ for (let s = 1; s <= 600; s++) {
       assert.ok(pl.fuel >= 0, '연료 음수');
     }
     assert.ok(g.front.units.length <= 5, '전선 5척 초과');
+    for (const pl of g.players) assert.ok(pl.flagPos >= 0 && pl.flagPos <= pl.rear.length, '기함 위치');
     assert.ok(g.front.units.length === 0 ? g.front.owner === null : g.front.units.every((u) => u.owner === g.front.owner), '전선 소유');
     assert.ok(g.allUnits().every((u) => u.hp > 0), '죽은 함선이 남음');
     steps++;

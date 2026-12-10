@@ -26,14 +26,19 @@ function unitValue(u) {
   return v;
 }
 
+// 엄호로 보호받는 함선 수 ('F' = 기함은 따로 계산)
 function coverBonus(arr) {
   let n = 0;
   arr.forEach((u, i) => {
-    if (u.kw.includes('엄호')) return;
-    if ([arr[i - 1], arr[i + 1]].some((x) => x && x.kw.includes('엄호'))) n++;
+    if (u === 'F' || u.kw.includes('엄호')) return;
+    if ([arr[i - 1], arr[i + 1]].some((x) => x && x !== 'F' && x.kw.includes('엄호'))) n++;
   });
   return n;
 }
+const flagCovered = (lane) => {
+  const i = lane.indexOf('F');
+  return [lane[i - 1], lane[i + 1]].some((x) => x && x.kw.includes('엄호'));
+};
 
 const hpScore = (h) => h * 1.5 + Math.min(h, 10) * 1.2;
 
@@ -47,8 +52,10 @@ function evaluate(g, p) {
   for (const u of g.unitsOf(1 - p)) s -= unitValue(u) * 1.1;
   if (g.front.owner === p) s += 2 + g.front.units.length * 0.5;
   else if (g.front.owner === 1 - p) s -= 2;
-  s += coverBonus(me.rear) * 1.2;
-  if (me.rear[0] && me.rear[0].kw.includes('엄호')) s += Math.max(2, 12 - me.hp * 0.4); // 기함 엄호
+  const lane = g.rearLane(p);
+  s += coverBonus(lane) * 1.2;
+  if (flagCovered(lane)) s += Math.max(2, 12 - me.hp * 0.4); // 기함 엄호
+  for (const u of g.unitsOf(p)) s += u.equips.length * 0.3;
   if (g.front.owner === p) s += coverBonus(g.front.units) * 1.2;
   s += me.hand.filter((h) => h.cardId !== 'supply').length * 1.5;
   s += me.maxFuel * 1.2 + me.secrets.length * 3 + me.fuel * 0.05;
@@ -62,7 +69,7 @@ function legalActions(g, p) {
     if (!h.playable) continue;
     const c = CARDS[h.cardId];
     const targets = h.targets && h.targets.length ? h.targets : [undefined];
-    const positions = c.kind === 'ship' ? [...Array(g.players[p].rear.length + 1).keys()] : [undefined];
+    const positions = c.kind === 'ship' ? [...Array(g.players[p].rear.length + 2).keys()] : [undefined]; // 기함 포함 줄 기준
     for (const target of targets) for (const pos of positions) acts.push({ type: 'play', handId: h.id, target, pos });
   }
   for (const [uid, a] of Object.entries(v.actions)) {

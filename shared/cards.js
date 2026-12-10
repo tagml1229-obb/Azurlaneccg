@@ -3,6 +3,9 @@
 // 함선 카드:  kind 'ship'   — cost(출격), atk, hp, move(전진 연료), atkCost(공격 연료)
 // 명령 카드:  kind 'tactic' — effects
 // 대응 카드:  kind 'counter'— trigger, effects (상대에게 숨겨짐)
+// 장비 카드:  kind 'equip'  — types(장착 가능 함종, null=공용), atk/hp(장착 함선에 더함), kw(부여)
+//                            on.equip(장착 즉시 효과, self=장착 함선), on.turnStart/turnEnd/death(장착 함선에 부여)
+//                            진영과 관계없이 내 함선에만 장착. 함선 한 척에 최대 2개.
 //
 // 효과(effect) 형식: { type, to, v, ... }
 //   type: dmg | dmgRand | heal | buff | draw | fuel | maxFuel | destroy | bounce
@@ -54,6 +57,12 @@
   const K = (id, name, faction, rarity, cost, trigger, x) =>
     list.push({ id, name, faction, rarity, kind: 'counter', cost, trigger, effects: x.effects,
       target: null, text: x.text, gp: x.gp || 0 });
+
+  // E(id, 이름, 진영, 희귀도, 비용, 함종[] 또는 null, 공격력, 체력, { kw, on, text, gp })
+  const E = (id, name, faction, rarity, cost, types, atk, hp, x = {}) =>
+    list.push({ id, name, faction, rarity, kind: 'equip', cost, types, atk, hp,
+      kw: x.kw || [], on: x.on || {}, target: null, text: x.text || '', gp: x.gp || 0 });
+  const DD = ['DD'], CL = ['CL'], BB = ['BB'], CV = ['CV'], LIGHT = ['DD', 'CL'];
 
   const dmg = (to, v) => ({ type: 'dmg', to, v });
   const heal = (to, v) => ({ type: 'heal', to, v });
@@ -193,9 +202,73 @@
   T('vi_blood', '피의 대가', 'vi', 'SR', 2, { target: 'enemyAny', effects: [dmg('ownFlagship', 3), dmg('target', 5)], text: '아군 기함에 3 피해. 적 함선 또는 기함 하나에 5 피해.' });
   T('vi_last', '최후의 일격', 'vi', 'SSR', 4, { gp: 5, target: 'enemyShip', effects: [lowHp([{ type: 'destroy', to: 'target' }], [dmg('target', 3)])], text: '적 함선 하나에 3 피해. 아군 기함 내구도가 12 이하면 대신 격침한다.' });
 
+  // ═════════ 장비 ═════════
+  // 이글 유니언
+  E('eq_eu_127twin', '127mm 연장 양용포 Mk12', 'eu', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
+  E('eq_eu_533quint', '533mm 5연장 어뢰 Mk17', 'eu', 'R', 2, DD, 3, 0);
+  E('eq_eu_152triple', '152mm 3연장 주포 Mk16', 'eu', 'R', 2, CL, 2, 1);
+  E('eq_eu_406triple', '406mm 3연장 주포 Mk6', 'eu', 'SR', 3, BB, 3, 2);
+  E('eq_eu_hellcat', 'F6F 헬캣', 'eu', 'SR', 2, CV, 2, 1, { kw: ['방공'] });
+  E('eq_eu_avenger', 'TBF 어벤저', 'eu', 'SR', 3, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 2)] }, text: '장착: 무작위 적 함선 하나에 2 피해.' });
+  E('eq_eu_bofors', '40mm 4연장 보포스 기관포', 'eu', 'R', 1, null, 0, 1, { kw: ['방공'] });
+  E('eq_eu_sg', 'SG 레이더', 'eu', 'SSR', 2, null, 0, 1, { gp: 5, on: { equip: [{ type: 'maxFuel', v: 1 }] }, text: '장착: 최대 연료 +1.' });
+
+  // 로열 네이비
+  E('eq_rn_533quad', '533mm 4연장 어뢰', 'rn', 'R', 2, DD, 2, 1, { kw: ['기습'] });
+  E('eq_rn_113twin', '113mm 연장 양용포', 'rn', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
+  E('eq_rn_152triple', '152mm 3연장 주포 Mk XXIII', 'rn', 'R', 2, CL, 2, 1);
+  E('eq_rn_381twin', '381mm 연장 주포', 'rn', 'SR', 3, BB, 3, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
+  E('eq_rn_swordfish', '페어리 소드피시', 'rn', 'R', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 1)] }, text: '장착: 무작위 적 함선 하나에 1 피해.' });
+  E('eq_rn_firefly', '페어리 파이어플라이', 'rn', 'SR', 3, CV, 2, 2, { kw: ['방공'] });
+  E('eq_rn_type281', '281형 레이더', 'rn', 'SR', 1, null, 0, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
+  E('eq_rn_toolbox', '수리 도구', 'rn', 'R', 1, null, 0, 2, { on: { turnEnd: [heal('self', 1)] }, text: '부여: 내 턴 종료 시 이 함선의 체력 1 회복.' });
+
+  // 메탈 블러드
+  E('eq_mb_128twin', '128mm SK C/41 연장 양용포', 'mb', 'R', 2, LIGHT, 1, 2, { kw: ['방공'] });
+  E('eq_mb_533mag', '533mm 4연장 자기 어뢰', 'mb', 'R', 2, DD, 2, 1, { on: { death: [dmg('randomEnemyShip', 2)] }, text: '부여: 격침 시 무작위 적 함선 하나에 2 피해.' });
+  E('eq_mb_203twin', '203mm SK C/34 연장 주포', 'mb', 'R', 2, CL, 2, 2);
+  E('eq_mb_380twin', '380mm SK C/34 연장 주포', 'mb', 'SR', 3, BB, 3, 2);
+  E('eq_mb_me155', 'Me-155A 함상전투기', 'mb', 'R', 2, CV, 2, 1);
+  E('eq_mb_ju87', 'Ju-87C 슈투카', 'mb', 'SSR', 3, CV, 3, 0, { gp: 5, on: { equip: [dmg('randomEnemyShip', 2)] }, text: '장착: 무작위 적 함선 하나에 2 피해.' });
+  E('eq_mb_37twin', '37mm SK C/30 연장 기관포', 'mb', 'R', 1, null, 0, 1, { kw: ['방공'] });
+  E('eq_mb_armor', '크루프 강화 장갑판', 'mb', 'SR', 2, null, 0, 3, { kw: ['엄호'] });
+
+  // 사쿠라 엠파이어
+  E('eq_se_610quad', '610mm 4연장 산소어뢰', 'se', 'SR', 2, LIGHT, 3, 0, { kw: ['기습'] });
+  E('eq_se_127twin', '127mm 연장 주포 3년식', 'se', 'R', 1, DD, 1, 1);
+  E('eq_se_203twin', '203mm 연장 주포 3년식 2호', 'se', 'R', 2, CL, 2, 1);
+  E('eq_se_410twin', '410mm 연장 주포', 'se', 'R', 3, BB, 3, 1);
+  E('eq_se_460triple', '460mm 3연장 주포', 'se', 'SSR', 4, BB, 4, 1, { gp: 10, on: { equip: [dmg('enemyFlagship', 2)] }, text: '장착: 적 기함에 2 피해.' });
+  E('eq_se_zero', '영식 함상전투기 52형', 'se', 'R', 2, CV, 2, 1, { kw: ['기습'] });
+  E('eq_se_tenzan', '천산 함상공격기', 'se', 'SR', 3, CV, 3, 0, { on: { equip: [dmg('enemyFlagship', 1)] }, text: '장착: 적 기함에 1 피해.' });
+  E('eq_se_25triple', '25mm 3연장 기관포', 'se', 'R', 1, null, 1, 0, { kw: ['방공'] });
+
+  // 사르데냐 엠파이어 (서브)
+  E('eq_sd_533triple', '533mm 3연장 어뢰', 'sd', 'R', 1, DD, 2, 0, { on: { death: [dmg('randomEnemyShip', 2)] }, text: '부여: 격침 시 무작위 적 함선 하나에 2 피해.' });
+  E('eq_sd_381triple', '381mm 3연장 주포 Model 1934', 'sd', 'SR', 3, BB, 2, 2, { on: { equip: [{ type: 'swap', to: 'randomEnemyShip' }] }, text: '장착: 무작위 적 함선 하나의 공격력과 체력을 맞바꾼다.' });
+  E('eq_sd_re2001', 'Re.2001 OR 함상전투기', 'sd', 'R', 2, CV, 2, 1);
+
+  // 노스 유니언 (서브)
+  E('eq_nu_130twin', '130mm B-2LM 연장 주포', 'nu', 'R', 1, DD, 1, 2);
+  E('eq_nu_152triple', '152mm B-38 3연장 주포', 'nu', 'SR', 2, CL, 1, 2, { kw: ['엄호'] });
+  E('eq_nu_406triple', '406mm B-37 3연장 주포', 'nu', 'SR', 3, BB, 2, 3);
+  E('eq_nu_37', '37mm 70-K 기관포', 'nu', 'R', 1, null, 0, 1, { kw: ['방공'] });
+
+  // 아이리스 리브레 (서브)
+  E('eq_ir_138', '138.6mm 단장 주포 Mle 1929', 'ir', 'R', 1, DD, 2, 0);
+  E('eq_ir_380quad', '380mm 4연장 주포 Mle 1935', 'ir', 'SR', 3, BB, 3, 2);
+  E('eq_ir_d790', '드부아틴 D.790', 'ir', 'R', 2, CV, 1, 1, { on: { equip: [buff('randomOtherFriendlyShip', 1, 0)] }, text: '장착: 무작위 다른 아군 함선 하나에 +1/+0.' });
+
+  // 비시아 성좌 (서브)
+  E('eq_vi_550triple', '550mm 3연장 어뢰', 'vi', 'R', 1, DD, 3, 0, { on: { equip: [dmg('ownFlagship', 1)] }, text: '장착: 아군 기함에 1 피해.' });
+  E('eq_vi_330quad', '330mm 4연장 주포 Mle 1931', 'vi', 'SR', 3, BB, 3, 1, { on: { equip: [dmg('ownFlagship', 2), lowHp([buff('self', 2, 0)])] }, text: '장착: 아군 기함에 2 피해. 그 후 아군 기함 내구도가 12 이하면 추가로 +2/+0.' });
+  E('eq_vi_152triple', '152mm 3연장 주포 Mle 1930', 'vi', 'R', 2, CL, 2, 1, { on: { equip: [lowHp([buff('self', 1, 1)])] }, text: '장착: 아군 기함 내구도가 12 이하면 추가로 +1/+1.' });
+
   const CARDS = {};
   for (const c of list) CARDS[c.id] = c;
   const COLLECTIBLE = list.filter((c) => !c.token).map((c) => c.id);
 
-  return { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE };
+  const equipLimit = (c) => (!c.types ? '공용' : c.types.map((t) => TYPES[t].name).join('·') + ' 전용');
+
+  return { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE, equipLimit };
 });

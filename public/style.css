@@ -141,6 +141,7 @@ label input, label select { color: var(--text); font-size: 14px; }
 .unit .uname { font-size: 12px; font-weight: 700; text-align: center; line-height: 1.15; }
 .unit .utype { font-size: 11px; color: var(--muted); }
 .unit .ukw { font-size: 10px; color: var(--gold); text-align: center; }
+.unit .ueq { font-size: 11px; color: #9fd8ff; letter-spacing: 1px; }
 .unit .ucost { font-size: 10px; color: var(--muted); margin-top: auto; padding: 0 14px 6px; text-align: center; line-height: 1.2; }
 .unit .atk, .unit .hp { position: absolute; bottom: -8px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; }
 .unit .atk { left: -8px; background: #8a4b12; border: 2px solid #ffb35c; }

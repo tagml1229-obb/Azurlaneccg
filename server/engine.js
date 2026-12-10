@@ -11,6 +11,7 @@ const RULES = {
   FUEL_HARD_CAP: 20, // 카드 효과 포함 절대 한계
   LOW_HP: 12,
   SECRET_MAX: 5,
+  EQUIP_MAX: 2, // 함선 한 척에 장착할 수 있는 장비 수
   START_HAND: [4, 5],
   LOG_MAX: 80,
 };
@@ -52,6 +53,7 @@ class Game {
       rear: [],
       secrets: [],
       fatigue: 0,
+      flagPos: 0, // 후방에서 기함 왼쪽에 있는 함선 수 (기함의 칸 위치)
     }));
     this.front = { owner: null, units: [] };
 
@@ -100,12 +102,47 @@ class Game {
 
   column(owner, zone) { return zone === 'front' ? 1 : owner === 0 ? 0 : 2; }
 
+  // 함선 카드와 장착한 장비가 가진 같은 종류의 효과를 모은다
+  fx(u, key) {
+    const list = [...(CARDS[u.cardId].on[key] || [])];
+    for (const id of u.equips) list.push(...((CARDS[id].on || {})[key] || []));
+    return list.length ? list : null;
+  }
+
+  // 기함을 포함한 후방 줄 ('F' = 기함)
+  rearLane(p) {
+    const pl = this.players[p];
+    const lane = [...pl.rear];
+    lane.splice(pl.flagPos, 0, 'F');
+    return lane;
+  }
+
+  // 후방 줄의 pos번째 칸(기함 포함 기준)에 함선을 넣는다
+  insertRear(p, u, pos) {
+    const pl = this.players[p];
+    const lane = this.rearLane(p);
+    const at = Number.isInteger(pos) ? Math.max(0, Math.min(pos, lane.length)) : lane.length;
+    lane.splice(at, 0, u);
+    pl.flagPos = lane.indexOf('F');
+    pl.rear.splice(0, pl.rear.length, ...lane.filter((x) => x !== 'F'));
+  }
+
+  removeUnit(u) {
+    const loc = this.locate(u);
+    if (!loc) return;
+    if (loc.zone === 'rear') {
+      const pl = this.players[u.owner];
+      if (loc.idx < pl.flagPos) pl.flagPos--;
+    }
+    loc.arr.splice(loc.idx, 1);
+  }
+
   makeUnit(cardId, owner) {
     const c = CARDS[cardId];
     return {
       uid: `u${this.seq++}`, cardId, owner, name: c.name, type: c.type,
       atk: c.atk, hp: c.hp, maxHp: c.hp, move: c.move, atkCost: c.atkCost,
-      kw: [...c.kw], summoned: true, moved: false, attacked: false,
+      kw: [...c.kw], equips: [], summoned: true, moved: false, attacked: false,
     };
   }
 
@@ -154,7 +191,7 @@ class Game {
     this.checkWinner();
     for (const u of this.unitsOf(p)) {
       if (this.winner !== null) break;
-      const fx = CARDS[u.cardId].on.turnStart;
+      const fx = this.fx(u, 'turnStart');
       if (fx && this.locate(u)) this.runEffects(p, fx, { self: u });
     }
     this.checkWinner();
@@ -164,7 +201,7 @@ class Game {
     const p = this.current;
     for (const u of this.unitsOf(p)) {
       if (this.winner !== null) break;
-      const fx = CARDS[u.cardId].on.turnEnd;
+      const fx = this.fx(u, 'turnEnd');
       if (fx && this.locate(u)) this.runEffects(p, fx, { self: u });
     }
     this.checkWinner();
@@ -272,9 +309,8 @@ class Game {
       case 'destroy': for (const t of ships(targets())) { t.hp = 0; this.addLog(`${t.name} 격침 명령!`); } break;
       case 'bounce':
         for (const t of ships(targets())) {
-          const loc = this.locate(t);
-          loc.arr.splice(loc.idx, 1);
-          this.addLog(`${t.name}이(가) 손으로 돌아갔다.`);
+          this.removeUnit(t);
+          this.addLog(`${t.name}이(가) 손으로 돌아갔다.${t.equips.length ? ' 장비는 사라졌다.' : ''}`);
           this.addToHand(t.owner, t.cardId);
         }
         this.updateFront();
@@ -319,13 +355,12 @@ class Game {
         const dead = this.allUnits().filter((u) => u.hp <= 0);
         if (!dead.length) break;
         for (const u of dead) {
-          const loc = this.locate(u);
-          if (loc) loc.arr.splice(loc.idx, 1);
+          this.removeUnit(u);
           this.addLog(`${u.name} 격침.`);
         }
         this.updateFront();
         for (const u of dead) {
-          const fx = CARDS[u.cardId].on.death;
+          const fx = this.fx(u, 'death');
           if (fx && this.winner === null) {
             for (const e of fx) this.runEffect(u.owner, e, { self: u });
           }
@@ -371,32 +406,26 @@ class Game {
     const e = 1 - p;
     const col = this.column(p, loc.zone);
     const range = TYPES[u.type].range;
-    const groups = []; // { arr, flag }
-    const rearCol = this.column(e, 'rear');
+    const lanes = []; // 'F' = 적 기함
     if (this.front.owner === e) {
       const d = Math.abs(col - 1);
-      if (d > 0 && d <= range) groups.push({ arr: this.front.units, flag: false });
+      if (d > 0 && d <= range) lanes.push([...this.front.units]);
     }
-    if (Math.abs(col - rearCol) <= range) groups.push({ arr: this.players[e].rear, flag: true });
+    if (Math.abs(col - this.column(e, 'rear')) <= range) lanes.push(this.rearLane(e));
 
-    const ships = [];
-    let flag = false;
-    for (const g of groups) {
-      g.arr.forEach((t, i) => ships.push({ t, arr: g.arr, i }));
-      if (g.flag) flag = true;
-    }
+    const items = [];
+    for (const arr of lanes) arr.forEach((t, i) => items.push({ t, arr, i }));
+    const id = (x) => (x.t === 'F' ? `f${e}` : x.t.uid);
+    const isShip = (x) => x && x !== 'F';
     if (u.type === 'CV') {
       // 항모는 엄호를 무시. 방공 함선이 있으면 방공 함선만.
-      const aa = ships.filter((s) => s.t.kw.includes('방공'));
-      if (aa.length) return aa.map((s) => s.t.uid);
-      return [...ships.map((s) => s.t.uid), ...(flag ? [`f${e}`] : [])];
+      const aa = items.filter((x) => isShip(x.t) && x.t.kw.includes('방공'));
+      return (aa.length ? aa : items).map(id);
     }
-    const covered = (s) => !s.t.kw.includes('엄호') &&
-      [s.arr[s.i - 1], s.arr[s.i + 1]].some((n) => n && n.kw.includes('엄호'));
-    // 기함은 후방의 맨 왼쪽 칸. 바로 옆(후방 첫 번째) 함선이 엄호면 기함도 보호된다.
-    const enemyRear = this.players[e].rear;
-    const flagCovered = enemyRear.length > 0 && enemyRear[0].kw.includes('엄호');
-    return [...ships.filter((s) => !covered(s)).map((s) => s.t.uid), ...(flag && !flagCovered ? [`f${e}`] : [])];
+    // 엄호: 같은 줄 양옆(기함 포함)을 지킨다. 엄호 함선끼리는 서로 지키지 않는다.
+    const covered = (x) => (x.t === 'F' || !x.t.kw.includes('엄호')) &&
+      [x.arr[x.i - 1], x.arr[x.i + 1]].some((n) => isShip(n) && n.kw.includes('엄호'));
+    return items.filter((x) => !covered(x)).map(id);
   }
 
   canAttack(p, u) {
@@ -409,7 +438,13 @@ class Game {
     return null;
   }
 
-  cardTargets(p, c) { return c.target ? this.validTargets(p, c.target) : null; }
+  cardTargets(p, c) {
+    if (c.kind === 'equip') {
+      // 장비: 내 함선 중 함종이 맞고 장비 칸이 남은 함선 (진영 무관)
+      return this.unitsOf(p).filter((u) => (!c.types || c.types.includes(u.type)) && u.equips.length < RULES.EQUIP_MAX).map((u) => u.uid);
+    }
+    return c.target ? this.validTargets(p, c.target) : null;
+  }
 
   canPlay(p, h) {
     const c = CARDS[h.cardId];
@@ -417,6 +452,7 @@ class Game {
     if (pl.fuel < c.cost) return '연료가 부족합니다.';
     if (c.kind === 'ship' && pl.rear.length >= RULES.REAR_MAX) return '후방이 가득 찼습니다.';
     if (c.kind === 'tactic' && c.target && !this.validTargets(p, c.target).length) return '대상이 없습니다.';
+    if (c.kind === 'equip' && !this.cardTargets(p, c).length) return '장착할 수 있는 함선이 없습니다.';
     if (c.kind === 'counter') {
       if (pl.secrets.some((s) => s.cardId === c.id)) return '같은 대응 카드가 이미 깔려 있습니다.';
       if (pl.secrets.length >= RULES.SECRET_MAX) return '대응 카드는 최대 5장입니다.';
@@ -453,8 +489,8 @@ class Game {
     if (why) fail(why);
 
     let tRef = null;
-    if (c.target) {
-      const valid = this.validTargets(p, c.target);
+    if (c.target || c.kind === 'equip') {
+      const valid = this.cardTargets(p, c);
       if (valid.length) {
         if (!valid.includes(target)) fail('대상을 골라야 합니다.');
         tRef = this.parseRef(target);
@@ -477,10 +513,20 @@ class Game {
       return;
     }
 
-    // 함선 출격
+    if (c.kind === 'equip') {
+      const u = tRef;
+      u.equips.push(c.id);
+      u.atk += c.atk; u.hp += c.hp; u.maxHp += c.hp;
+      for (const k of c.kw) if (!u.kw.includes(k)) u.kw.push(k);
+      this.addLog(`${pl.name}: ${u.name}에 [${c.name}] 장착 (+${c.atk}/+${c.hp}${c.kw.length ? ', ' + c.kw.join(', ') : ''}).`);
+      if (c.on && c.on.equip) this.runEffects(p, c.on.equip, { self: u });
+      this.cleanup();
+      return;
+    }
+
+    // 함선 출격 (pos: 기함을 포함한 후방 줄 기준 칸)
     const u = this.makeUnit(c.id, p);
-    const at = Number.isInteger(pos) ? Math.max(0, Math.min(pos, pl.rear.length)) : pl.rear.length;
-    pl.rear.splice(at, 0, u);
+    this.insertRear(p, u, pos);
     this.addLog(`${pl.name}: ${c.name} 출격.`);
     if (c.on.deploy) this.runEffects(p, c.on.deploy, { self: u, target: tRef });
     if (this.locate(u)) this.fireSecrets(1 - p, 'enemyDeploy', { trigger: u });
@@ -494,8 +540,7 @@ class Game {
     if (why) fail(why);
     const pl = this.players[p];
     pl.fuel -= u.move;
-    const loc = this.locate(u);
-    loc.arr.splice(loc.idx, 1);
+    this.removeUnit(u);
     const at = Number.isInteger(pos) ? Math.max(0, Math.min(pos, this.front.units.length)) : this.front.units.length;
     this.front.units.splice(at, 0, u);
     this.front.owner = p;
@@ -538,7 +583,7 @@ class Game {
     const unitView = (u) => ({
       uid: u.uid, cardId: u.cardId, owner: u.owner, name: u.name, type: u.type,
       atk: u.atk, hp: u.hp, maxHp: u.maxHp, move: u.move, atkCost: u.atkCost,
-      kw: u.kw, summoned: u.summoned, moved: u.moved, attacked: u.attacked,
+      kw: u.kw, equips: u.equips, summoned: u.summoned, moved: u.moved, attacked: u.attacked,
     });
     const myTurn = this.current === p && this.winner === null;
     const actions = {};
@@ -563,7 +608,7 @@ class Game {
         name: pl.name, hp: pl.hp, fuel: pl.fuel, maxFuel: pl.maxFuel,
         deckCount: pl.deck.length, handCount: pl.hand.length, fatigue: pl.fatigue,
         secrets: i === p ? pl.secrets.map((s) => s.cardId) : pl.secrets.length,
-        rear: pl.rear.map(unitView),
+        rear: pl.rear.map(unitView), flagPos: pl.flagPos,
       })),
       front: { owner: this.front.owner, units: this.front.units.map(unitView) },
       hand: this.players[p].hand.map((h) => {

@@ -46,13 +46,20 @@
     const cards = {};
     let total = 0, allyN = 0, points = 0;
     const pool = (f) => COLLECTIBLE.map((id) => CARDS[id]).filter((c) => c.faction === f).sort((a, b) => a.cost - b.cost);
+    // 스타터 덱은 함선 위주: 장비 최대 8장, 명령·대응 최대 10장 (마지막에 모자라면 제한 해제)
+    const kindCap = { equip: 8, tactic: 10, counter: 10 };
+    const kindN = {};
+    let capped = true;
     const tryAdd = (c, cap) => {
       if (total >= DECK_SIZE) return false;
+      const group = c.kind === 'counter' ? 'tactic' : c.kind;
+      if (capped && kindCap[group] !== undefined && (kindN[group] || 0) >= kindCap[group]) return false;
       const have = cards[c.id] || 0;
       if (have >= Math.min(cap, RARITY_MAX[c.rarity])) return false;
       if (points + (c.gp || 0) > limit) return false;
       if (c.faction === ally && allyN >= ALLY_MAX) return false;
       cards[c.id] = have + 1; total++; points += c.gp || 0;
+      kindN[group] = (kindN[group] || 0) + 1;
       if (c.faction === ally) allyN++;
       return true;
     };
@@ -61,6 +68,8 @@
     for (let r = 1; r <= 2; r++) for (const c of allyPool) if (allyN < 10) tryAdd(c, r);
     for (let r = 1; r <= 4; r++) for (const c of mainPool) tryAdd(c, r);
     for (let r = 1; r <= 4; r++) for (const c of allyPool) tryAdd(c, r);
+    capped = false;
+    for (let r = 1; r <= 4; r++) for (const c of [...mainPool, ...allyPool]) tryAdd(c, r);
     return { name: `${FACTIONS[main].name} + ${FACTIONS[ally].name}`, main, ally, cards };
   }
 
