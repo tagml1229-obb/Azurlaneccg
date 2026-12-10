@@ -11,16 +11,35 @@ const RARITY_ORDER = { R: 0, SR: 1, SSR: 2, UR: 3 };
 const STARTERS = [['eu', 'nu'], ['rn', 'ir'], ['mb', 'vi'], ['se', 'sd'], ['sd', 'se'], ['nu', 'eu'], ['ir', 'rn'], ['vi', 'mb']]
   .map(([m, a]) => ({ ...buildStarterDeck(m, a), key: `starter:${m}-${a}`, starter: true }));
 
+// 저장소가 막힌 환경(시크릿 모드, 샌드박스)에서도 메모리로 동작
+const memStore = {};
+function sget(area, k) { try { return window[area].getItem(k); } catch { return memStore[area + k] ?? null; } }
+function sset(area, k, v) {
+  try { if (v === null) window[area].removeItem(k); else window[area].setItem(k, v); }
+  catch { memStore[area + k] = v; }
+}
 const store = {
-  get name() { return localStorage.getItem('al_name') || ''; },
-  set name(v) { localStorage.setItem('al_name', v); },
-  get decks() { try { return JSON.parse(localStorage.getItem('al_decks')) || []; } catch { return []; } },
-  set decks(v) { localStorage.setItem('al_decks', JSON.stringify(v)); },
-  get deckKey() { return localStorage.getItem('al_deck') || STARTERS[0].key; },
-  set deckKey(v) { localStorage.setItem('al_deck', v); },
-  get session() { try { return JSON.parse(sessionStorage.getItem('al_session')); } catch { return null; } },
-  set session(v) { if (v) sessionStorage.setItem('al_session', JSON.stringify(v)); else sessionStorage.removeItem('al_session'); },
+  get name() { return sget('localStorage', 'al_name') || ''; },
+  set name(v) { sset('localStorage', 'al_name', v); },
+  get decks() { try { return JSON.parse(sget('localStorage', 'al_decks')) || []; } catch { return []; } },
+  set decks(v) { sset('localStorage', 'al_decks', JSON.stringify(v)); },
+  get deckKey() { return sget('localStorage', 'al_deck') || STARTERS[0].key; },
+  set deckKey(v) { sset('localStorage', 'al_deck', v); },
+  get session() { try { return JSON.parse(sget('sessionStorage', 'al_session')); } catch { return null; } },
+  set session(v) { sset('sessionStorage', 'al_session', v ? JSON.stringify(v) : null); },
 };
+
+// confirm() 대신: 버튼을 한 번 더 누르면 확정
+function confirmClick(btn, label) {
+  if (btn.dataset.armed) return true;
+  const old = btn.textContent;
+  btn.dataset.armed = '1';
+  btn.textContent = label;
+  setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; }, 3000);
+  return false;
+}
+
+if (window.AL_OFFLINE) document.body.classList.add('offline');
 function allDecks() { return [...store.decks.map((d) => ({ ...d, key: `my:${d.id}` })), ...STARTERS]; }
 function currentDeck() { return allDecks().find((d) => d.key === store.deckKey) || STARTERS[0]; }
 
@@ -86,7 +105,7 @@ let S = null; // 서버에서 받은 최신 상태 { room, game, deadline, serve
 let clockSkew = 0;
 
 socket.on('connect', () => {
-  $('#conn').textContent = '서버 연결됨';
+  $('#conn').textContent = window.AL_OFFLINE ? 'AI 연습 전용판' : '서버 연결됨';
   $('#conn').className = 'conn ok';
   const sess = store.session;
   if (sess) {
@@ -260,7 +279,7 @@ $('#btn-save').addEventListener('click', () => {
 });
 $('#btn-delete').addEventListener('click', () => {
   if (!store.decks.some((d) => d.id === editing.id)) { editing = newDeck(); return renderDeckEditor(); }
-  if (!confirm(`'${editing.name}' 덱을 삭제할까요?`)) return;
+  if (!confirmClick($('#btn-delete'), '한 번 더 누르면 삭제')) return;
   store.decks = store.decks.filter((d) => d.id !== editing.id);
   if (store.deckKey === `my:${editing.id}`) store.deckKey = STARTERS[0].key;
   editing = newDeck();
@@ -470,7 +489,7 @@ $('#screen-game').addEventListener('click', (e) => {
   if (t.closest('#btn-tolobby')) { leaveGame(); return; }
   if (t.closest('#btn-hide')) { $('#result').dataset.hidden = '1'; $('#result').classList.add('hidden'); return; }
   if (t.closest('#btn-concede')) {
-    if (g.winner === null) { if (confirm('항복할까요?')) act({ type: 'concede' }); }
+    if (g.winner === null) { if (confirmClick($('#btn-concede'), '한 번 더 누르면 항복')) act({ type: 'concede' }); }
     else { delete $('#result').dataset.hidden; renderResult(); }
     return;
   }

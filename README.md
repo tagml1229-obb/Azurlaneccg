@@ -16,6 +16,21 @@ npm start          # http://localhost:3000
 - 새로고침/연결 끊김 시 같은 탭에서 자동 재접속 (60초 안에 돌아오지 않으면 패배).
 - 환경 변수: `PORT` (기본 3000), `TURN_SECONDS` (턴 제한 시간, 기본 90).
 
+## 인터넷에 올리기 (Render, 무료)
+
+1. https://render.com 에 **GitHub 계정으로 가입**합니다.
+2. 오른쪽 위 **New → Blueprint**를 누릅니다.
+3. 이 저장소(`Azurlaneccg`)를 고릅니다. 목록에 없으면 GitHub 연결 화면에서 이 저장소 접근을 허용합니다.
+4. **Apply** (또는 Deploy Blueprint)를 누르고 몇 분 기다립니다.
+5. 생긴 `https://azurlane-ccg-xxxx.onrender.com` 주소를 친구에게 보내면 끝입니다.
+
+설정은 저장소의 `render.yaml`에 다 들어 있어서 직접 입력할 것이 없습니다. main 브랜치에 푸시하면 자동으로 다시 배포됩니다.
+무료 요금제는 15분 동안 접속이 없으면 잠들고, 다음 첫 접속 때 깨어나는 데 50초쯤 걸립니다.
+
+## 서버 없는 AI 연습판
+
+`npm run build:offline` → `dist/offline.html` 한 파일에 게임과 AI가 모두 들어갑니다. 더블클릭으로 열어도 됩니다 (멀티는 불가).
+
 ## 구조
 
 | 경로 | 내용 |
@@ -26,6 +41,8 @@ npm start          # http://localhost:3000
 | `server/ai.js` | 연습용 AI. 가능한 행동을 미리 시뮬레이션해 판세 점수가 가장 오르는 수를 둠 |
 | `server/index.js` | Express + Socket.IO 서버 (방, 빠른 대전, 재접속, 턴 타이머, 재대결) |
 | `public/` | 웹 클라이언트 (로비, 덱 편집기, 대전 화면, 규칙) |
+| `offline/` | 서버 없는 AI 연습판 빌드 (브라우저 안에서 서버 역할을 흉내 냄) |
+| `render.yaml` | Render 배포 설정 |
 | `test/` | 규칙 테스트, 무작위 대전 600판 퍼징, AI 테스트 (`npm test`) |
 
 ## 카드 추가하기

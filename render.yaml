@@ -1,0 +1,11 @@
+# Render 블루프린트: Render에서 New → Blueprint → 이 저장소 선택 → Apply 만 하면 됩니다.
+services:
+  - type: web
+    name: azurlane-ccg
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
