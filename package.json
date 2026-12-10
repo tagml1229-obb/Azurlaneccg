@@ -8,7 +8,9 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node test/engine.test.js && node test/ai.test.js",
-    "build:offline": "node offline/build.js"
+    "build:offline": "node offline/build.js",
+    "balance": "node tools/balance.js",
+    "simulate": "node tools/simulate.js"
   },
   "engines": {
     "node": ">=18"

@@ -24,6 +24,7 @@ function play(n, bots) {
   for (let s = 0; s < n; s++) {
     const decks = [0, 1].map(() => { const m = MAINS[Math.floor(Math.random() * MAINS.length)]; let a; do a = f[Math.floor(Math.random() * 8)]; while (a === m); return validateDeck(buildStarterDeck(m, a)).list; });
     const g = new Game({ decks, names: ['A', 'B'] });
+    for (const i of [0, 1]) g.apply(i, bots[i] ? chooseAction(g, i) : { type: 'mulligan', handIds: [] });
     let steps = 0;
     while (g.winner === null && steps < 4000) {
       const t = Date.now();

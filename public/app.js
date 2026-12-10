@@ -64,8 +64,9 @@ function showScreen(name) {
 }
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => showScreen(b.dataset.nav)));
 
-function cardHTML(cardId, { extra = '', cls = '', attrs = '' } = {}) {
+function cardHTML(cardId, { extra = '', cls = '', attrs = '', cost } = {}) {
   const c = CARDS[cardId];
+  const costCls = cost === undefined || cost === c.cost ? '' : cost < c.cost ? 'cheaper' : 'pricier';
   const f = FACTIONS[c.faction];
   const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}`
     : c.kind === 'tactic' ? '📜 명령' : c.kind === 'equip' ? `⚙ 장비 · ${equipLimit(c)}` : '🔒 대응';
@@ -74,7 +75,7 @@ function cardHTML(cardId, { extra = '', cls = '', attrs = '' } = {}) {
     : c.kind === 'equip' ? `<div class="cstats"><span class="atk">⚔ +${c.atk}</span><span class="acts">장착 시</span><span class="hp">♥ +${c.hp}</span></div>` : '';
   const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
   return `<div class="card r-${c.rarity} ${cls}" style="--fc:${f ? f.color : '#666'}" data-card="${c.id}" ${attrs}>
-    <div class="cost">${c.cost}</div>
+    <div class="cost ${costCls}">${cost === undefined ? c.cost : cost}</div>
     ${c.gp ? `<div class="gp">${c.gp}점</div>` : ''}
     <div class="cname">${esc(c.name)}</div>
     <div class="ctype"><span>${kind}</span><span>${f ? f.name : ''} · ${c.rarity}</span></div>
@@ -319,7 +320,7 @@ let sel = null;
 function G() { return S && S.game; }
 function me() { return G().players[G().you]; }
 function opp() { return G().players[1 - G().you]; }
-function myTurn() { return G().current === G().you && G().winner === null; }
+function myTurn() { return G().current === G().you && G().winner === null && G().phase !== 'mulligan'; }
 function findUnitView(ref) {
   const g = G();
   if (!g) return null;
@@ -350,12 +351,15 @@ function unitHTML(u, { mine, targets }) {
   const a = mine && myTurn() ? g.actions[u.uid] : null;
   const ready = a && (a.canMove || a.targets.length);
   const cls = ['unit',
+    u.kw.includes('방벽') ? 'shielded' : '',
+    u.stunned ? 'stunned' : '',
     ready ? 'ready' : '',
     mine && myTurn() && !ready ? 'done' : '',
     sel && sel.kind === 'unit' && sel.uid === u.uid ? 'sel' : '',
     targets.has(u.uid) ? 'targetable' : '',
   ].join(' ');
-  const state = u.summoned && !u.kw.includes('기습') ? '출격 대기' : '';
+  const state = u.stunned ? '💫 행동 불능' : u.summoned && !u.kw.includes('기습') ? '출격 대기'
+    : u.maxAttacks > 1 && u.attacks > 0 && u.attacks < u.maxAttacks ? `공격 ${u.attacks}/${u.maxAttacks}` : '';
   return `<div class="${cls}" data-ref="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color}">
     <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
     <div class="uname">${esc(u.name)}</div>
@@ -394,6 +398,7 @@ function renderGame(prevGame) {
   const targets = targetSet();
   const m = me(), o = opp();
   const turn = myTurn();
+  const mull = g.phase === 'mulligan';
 
   // 상태가 사라진 선택 해제
   if (sel && sel.kind === 'unit' && !g.actions[sel.uid]) sel = null;
@@ -405,13 +410,13 @@ function renderGame(prevGame) {
     <span>✋ ${o.handCount}</span><span>📚 ${o.deckCount}</span>
     <div class="secrets">${o.secrets ? Array.from({ length: o.secrets }, () => '<span class="secret" title="숨겨진 대응 카드">? 대응</span>').join('') : ''}</div>
     ${oppConnected ? '' : '<span class="banner">상대 연결 끊김 — 60초 내 복귀하지 않으면 승리</span>'}
-    <span class="spacer"></span>${g.current !== you ? '<span class="timer" id="timer"></span>' : ''}`;
+    <span class="spacer"></span>${g.current !== you && !mull ? '<span class="timer" id="timer"></span>' : ''}`;
 
   $('#me-bar').className = 'pbar me' + (turn ? ' turn' : '');
   $('#me-bar').innerHTML = `<span class="pname">${esc(m.name)}</span>${fuelHTML(m)}
     <span>📚 ${m.deckCount}</span>
     <div class="secrets">${m.secrets.map((id) => `<span class="secret" data-card="${id}" title="${esc(CARDS[id].text)}">${esc(CARDS[id].name)}</span>`).join('')}</div>
-    <span class="spacer"></span>${turn ? '<span class="timer" id="timer"></span>' : ''}
+    <span class="spacer"></span>${turn && !mull ? '<span class="timer" id="timer"></span>' : ''}
     <button class="btn-end ${turn && !anyActionLeft() ? 'go' : ''}" id="btn-end" ${turn ? '' : 'disabled'}>${turn ? '턴 종료' : '상대 턴'}</button>`;
 
   const placingShip = sel && sel.kind === 'play' && sel.step === 'pos';
@@ -428,6 +433,7 @@ function renderGame(prevGame) {
     laneHTML(m.rear, { mine: true, targets, flag: you, gaps: placingShip });
 
   $('#hand').innerHTML = g.hand.map((h) => cardHTML(h.cardId, {
+    cost: h.cost,
     cls: [turn && h.playable ? 'playable' : 'unplayable', sel && sel.kind === 'play' && sel.id === h.id ? 'sel' : ''].join(' '),
     attrs: `data-hand="${h.id}"`,
   })).join('');
@@ -460,10 +466,46 @@ function renderGame(prevGame) {
     });
   }
 
+  renderMulligan();
   renderResult();
   tickTimer();
   if (cardView) renderCardView();
 }
+
+// ───────── 멀리건 ─────────
+let mullSel = new Set(); // 교체할 손패 id
+function renderMulligan() {
+  const g = G();
+  const el = $('#mulligan');
+  if (g.phase !== 'mulligan' || g.winner !== null) { el.classList.add('hidden'); mullSel = new Set(); return; }
+  const done = g.mulliganDone[g.you];
+  mullSel = new Set([...mullSel].filter((id) => g.hand.some((h) => h.id === id)));
+  el.innerHTML = `<div class="box mull-box">
+    <h2>멀리건 <span class="timer" id="timer"></span></h2>
+    <p class="small">${done ? '상대가 멀리건을 마치기를 기다리는 중…' : `${g.current === g.you ? '선공' : '후공'}입니다. 바꾸고 싶은 카드를 눌러 표시한 뒤 확정하세요. 바꾼 카드는 덱에 섞이고 같은 수만큼 새로 뽑습니다.`}</p>
+    <div class="mull-hand">${g.hand.map((h) => cardHTML(h.cardId, {
+      cls: mullSel.has(h.id) ? 'mull-out' : '', attrs: `data-mull="${h.id}"`,
+    })).join('')}</div>
+    ${done ? '' : `<div class="row"><button class="primary" id="btn-mull">${mullSel.size ? `${mullSel.size}장 교체하고 시작` : '그대로 시작'}</button></div>`}
+  </div>`;
+  el.classList.remove('hidden');
+}
+$('#mulligan').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const g = G();
+  if (!g || g.mulliganDone[g.you]) return;
+  const c = e.target.closest('[data-mull]');
+  if (c) {
+    const id = c.dataset.mull;
+    if (mullSel.has(id)) mullSel.delete(id); else mullSel.add(id);
+    return renderMulligan();
+  }
+  if (e.target.closest('#btn-mull')) { act({ type: 'mulligan', handIds: [...mullSel] }); mullSel = new Set(); }
+});
+$('#mulligan').addEventListener('mouseover', (e) => {
+  const c = e.target.closest('[data-card]');
+  if (c) preview(c.dataset.card);
+});
 
 function anyActionLeft() {
   const g = G();
@@ -562,7 +604,8 @@ function cardDetailHTML(c, unit) {
   row('종류', c.kind === 'ship' ? `함선 · ${TYPES[c.type].name}` : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? '장비' : '대응');
   if (f) row('진영', `${f.name} (${f.tier === 'main' ? '메인' : '서브'})`);
   row('희귀도', c.rarity + (c.gp ? ` · 제네시스 ${c.gp}점` : ''));
-  row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${c.cost}`);
+  const hc = cardView && cardView.handId && G() && G().hand.find((x) => x.id === cardView.handId);
+  row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${hc && hc.cost !== c.cost ? `<b>${hc.cost}</b> <span class="muted">(원래 ${c.cost})</span>` : c.cost}`);
   if (c.kind === 'ship') {
     row('공격력 / 체력', unit ? `<b>${unit.atk}</b> / <b>${unit.hp}</b> <span class="muted">(카드 ${c.atk} / ${c.hp}, 최대 체력 ${unit.maxHp})</span>` : `${c.atk} / ${c.hp}`);
     row('운용 코스트', `연료 ${unit ? unit.op : c.op} <span class="muted">(이동·공격 각각)</span>`);
@@ -576,9 +619,10 @@ function cardDetailHTML(c, unit) {
   if (unit) {
     if (unit.equips.length) row('장비', unit.equips.map((id) => `⚙ ${esc(CARDS[id].name)}${CARDS[id].text ? ` <span class="muted">— ${esc(CARDS[id].text)}</span>` : ''}`).join('<br>'));
     const st = [];
+    if (unit.stunned) st.push('💫 행동 불능 (자기 턴이 끝나면 풀림)');
     if (unit.summoned && !unit.kw.includes('기습')) st.push('이번 턴에 출격 (행동 불가)');
     if (unit.moved) st.push('이동함');
-    if (unit.attacked) st.push('공격함');
+    if (unit.attacks) st.push(`공격함 (${unit.attacks}/${unit.maxAttacks})`);
     row('상태', st.join(', ') || '대기');
   }
   const kws = new Set([...(c.kw || []), ...((unit && unit.kw) || [])]);
@@ -676,6 +720,8 @@ $('#rules-body').innerHTML = `
 <h2>보드</h2>
 <p>보드는 <b>내 후방 – 전선 – 적 후방</b> 세 열입니다. 함선은 내 후방에 출격하고(기함 포함 최대 5칸, 함선 4척), 전선으로 이동할 수 있습니다(최대 5척).
 전선은 한쪽만 점령할 수 있으며, 상대 함선이 모두 격침될 때까지 들어갈 수 없습니다. 전선에서 후방으로 후퇴할 수는 없습니다.</p>
+<h2>시작과 멀리건</h2>
+<p>선공은 4장, 후공은 5장을 받고 시작합니다. 게임 시작 전에 두 사람 모두 <b>멀리건</b>을 합니다: 바꾸고 싶은 카드를 골라 덱에 섞어 넣고 같은 수만큼 새로 뽑습니다(한 번만). 둘 다 마치면 1턴이 시작됩니다.</p>
 <h2>연료</h2>
 <p>매 턴 최대 연료가 1 늘고(턴으로는 10까지) 가득 찹니다. 카드를 낼 때도 연료를 쓰고, 함선이 <b>이동</b>하거나 <b>공격</b>할 때도 그 함선의 <b>운용 코스트</b>만큼 연료를 씁니다(이동과 공격 비용이 같음). 후공은 시작 손패 5장 + <b>추가보급</b>(이번 턴 연료 +1)을 받습니다.</p>
 <h2>함종</h2>
@@ -695,6 +741,10 @@ $('#rules-body').innerHTML = `
 <h2>장비</h2>
 <p>장비 카드는 내 함선 한 척에 장착합니다. 장비의 공격력·체력이 그 함선에 더해지고, 장비에 적힌 키워드(방공, 기습 등)와 효과도 그 함선이 갖게 됩니다.
 장비마다 장착할 수 있는 함종이 정해져 있고(공용 장비는 모든 함종), 어느 진영 함선에든 장착할 수 있습니다. 함선 한 척에 장비는 1개만 장착할 수 있으며, 함선이 손으로 돌아가거나 격침되면 장비도 사라집니다.</p>
+<h2>능력 발동 시점</h2>
+<p><b>출격</b>: 낼 때 · <b>장착</b>: 장비를 장착할 때 · <b>부여</b>: 장비를 낀 함선이 갖게 되는 능력 · <b>격침 시</b>: 이 함선이 격침될 때 · <b>피격 시</b>: 피해를 받고 살아남았을 때 ·
+<b>공격 시</b>: 공격할 때(피해 전) · <b>적 함선을 격침시키면</b>: 공격으로 격침했을 때 · <b>내가 명령을 쓸 때마다</b> · <b>다른 아군 함선이 출격할 때마다</b> · <b>내 턴 시작/종료 시</b>.<br>
+<b>행동 불능</b>이 된 함선은 이동·공격할 수 없고, 주인의 턴이 끝나면 풀립니다. 일부 카드는 손패의 다른 카드 비용을 바꿉니다(손패의 비용 숫자가 초록/빨강으로 표시).</p>
 <h2>키워드</h2>
 ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 <h2>덱</h2>

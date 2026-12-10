@@ -45,6 +45,11 @@
 
     function runBot() {
       const g = room && room.game;
+      if (g && g.phase === 'mulligan' && !g.mulliganDone[1]) {
+        g.apply(1, chooseAction(g, 1));
+        if (g.phase !== 'mulligan') return sync();
+        return;
+      }
       if (botTimer || !g || g.winner !== null || g.current !== 1) return;
       botTimer = setTimeout(() => {
         botTimer = null;

@@ -34,6 +34,8 @@ console.log('✓ 덱 규칙 위반 감지');
 // 3) 기본 전투 규칙
 function setup() {
   const g = new Game({ decks: [Array(40).fill('mb_z1'), Array(40).fill('mb_z1')], names: ['A', 'B'], rng: seeded(1), first: 0 });
+  g.apply(0, { type: 'mulligan', handIds: [] });
+  g.apply(1, { type: 'mulligan', handIds: [] });
   return g;
 }
 {
@@ -43,8 +45,8 @@ function setup() {
   assert.strictEqual(g.players[1].hand.length, 6); // 5 + 추가보급
   assert.ok(g.players[1].hand.some((h) => h.cardId === 'supply'));
   // 직접 배치해서 반격 테스트
-  const a = g.makeUnit('mb_hipper', 0); a.summoned = false; p0.rear.push(a); // CL 4/4
-  const b = g.makeUnit('mb_z23', 1); g.front.units.push(b); g.front.owner = 1; // DD 2/3
+  const a = g.makeUnit('mb_hipper', 0); a.summoned = false; p0.rear.push(a); a.atk = 4; a.hp = a.maxHp = 4; // CL 4/4
+  const b = g.makeUnit('mb_z1', 1); g.front.units.push(b); g.front.owner = 1; b.atk = 2; b.hp = b.maxHp = 3; // DD 2/3
   p0.fuel = 5;
   assert.deepStrictEqual(g.attackTargets(0, a), [b.uid]); // 사거리 1: 전선만
   g.apply(0, { type: 'attack', uid: a.uid, target: b.uid });
@@ -52,7 +54,7 @@ function setup() {
 
   // 항모 + 방공 + 엄호
   const cv = g.makeUnit('eu_lexington', 0); cv.summoned = false; p0.rear.push(cv);
-  const cover = g.makeUnit('mb_hipper', 1); const aa = g.makeUnit('mb_leipzig', 1); const plain = g.makeUnit('mb_z1', 1);
+  const cover = g.makeUnit('mb_hipper', 1); const aa = g.makeUnit('mb_leipzig', 1); aa.atk = 3; aa.hp = aa.maxHp = 9; const plain = g.makeUnit('mb_z1', 1);
   g.players[1].rear.push(cover, plain, aa); // plain은 엄호에 보호됨
   const dd = g.makeUnit('mb_z1', 0); dd.summoned = false; g.front.units.push(dd); g.front.owner = 0;
   const ddT = g.attackTargets(0, dd);
@@ -114,7 +116,8 @@ console.log('✓ 기함 좌우 배치');
   assert.deepStrictEqual(g.view(0).hand.find((h) => h.id === torp.id).targets, [dd.uid], '구축함 전용');
   assert.throws(() => g.apply(0, { type: 'play', handId: torp.id, target: cl.uid }), RuleError);
   g.apply(0, { type: 'play', handId: torp.id, target: dd.uid });
-  assert.strictEqual(dd.atk, 3); assert.strictEqual(dd.hp, 4); assert.ok(dd.kw.includes('기습'));
+  const tq = CARDS.eq_rn_533quad;
+  assert.strictEqual(dd.atk, CARDS.nu_gremyashchy.atk + tq.atk); assert.strictEqual(dd.hp, CARDS.nu_gremyashchy.hp + tq.hp); assert.ok(dd.kw.includes('기습'));
   assert.ok(!g.canAttack(0, dd) || g.canAttack(0, dd) === '연료가 부족합니다.', '기습 부여로 출격 턴에도 행동 가능');
   // 장비는 한 척에 1개: 어뢰를 낀 구축함에는 더 못 낌
   assert.ok(!g.cardTargets(0, CARDS.eq_rn_toolbox).includes(dd.uid), '장비 1칸');
@@ -127,8 +130,62 @@ console.log('✓ 기함 좌우 배치');
 }
 console.log('✓ 장비 (함종 제한, 스탯/키워드/효과 부여, 한 척에 1개)');
 
+// 새 키워드: 연격(2회 공격), 방벽(첫 피해 무효), 정밀(엄호 무시), 행동 불능
+{
+  const g = setup();
+  const pl = g.players[0]; pl.fuel = 20;
+  const mk = (id, owner, atk, hp, kw = []) => { const u = g.makeUnit(id, owner); u.summoned = false; u.atk = atk; u.hp = u.maxHp = hp; u.kw = kw; return u; };
+  const twin = mk('se_ayanami', 0, 1, 9, ['연격']);
+  g.front.units.push(twin); g.front.owner = 0;
+  const shield = mk('mb_z23', 1, 0, 3, ['방벽']);
+  g.players[1].rear.push(shield);
+  g.apply(0, { type: 'attack', uid: twin.uid, target: shield.uid });
+  assert.strictEqual(shield.hp, 3, '방벽이 첫 피해를 막음'); assert.ok(!shield.kw.includes('방벽'));
+  g.apply(0, { type: 'attack', uid: twin.uid, target: shield.uid });
+  assert.strictEqual(shield.hp, 2, '연격: 두 번째 공격');
+  assert.ok(g.canAttack(0, twin), '연격도 3번째는 불가');
+  // 정밀: 엄호 무시
+  const cover = mk('mb_hipper', 1, 1, 5, ['엄호']);
+  g.players[1].rear.unshift(cover);
+  const sniper = mk('rn_exeter', 0, 1, 5, ['정밀']);
+  g.front.units.push(sniper);
+  const plain = mk('mb_z1', 0, 1, 5);
+  g.front.units.push(plain);
+  assert.ok(!g.attackTargets(0, plain).includes(shield.uid), '엄호가 옆을 지킴');
+  assert.ok(g.attackTargets(0, sniper).includes(shield.uid), '정밀은 엄호 무시');
+  // 행동 불능
+  plain.stunned = true;
+  assert.ok(g.canAttack(0, plain) && g.canMove(0, plain), '행동 불능이면 이동·공격 불가');
+  g.apply(0, { type: 'end' });
+  assert.ok(!plain.stunned, '자기 턴이 끝나면 행동 불능 해제');
+}
+console.log('✓ 연격 / 방벽 / 정밀 / 행동 불능');
+
 // 4) 무작위 대전 퍼징
+// 멀리건: 교체한 장수만큼 새로 뽑고, 둘 다 끝나야 1턴 시작, 그 전에는 다른 행동 불가
+{
+  const deck = Array.from({ length: 40 }, (_, i) => (i < 20 ? 'mb_z1' : 'mb_z23'));
+  const g = new Game({ decks: [deck, deck], names: ['A', 'B'], rng: seeded(7), first: 0 });
+  assert.strictEqual(g.phase, 'mulligan');
+  assert.strictEqual(g.players[0].hand.length, 4);
+  assert.strictEqual(g.players[1].hand.length, 5);
+  assert.throws(() => g.apply(0, { type: 'end' }), RuleError);
+  const out = g.players[1].hand.slice(0, 3).map((h) => h.id);
+  g.apply(1, { type: 'mulligan', handIds: out });
+  assert.strictEqual(g.players[1].hand.length, 5);
+  assert.ok(!g.players[1].hand.some((h) => out.includes(h.id)), '교체한 카드는 손에 없음');
+  assert.strictEqual(g.players[1].deck.length, 35);
+  assert.throws(() => g.apply(1, { type: 'mulligan', handIds: [] }), RuleError);
+  assert.strictEqual(g.phase, 'mulligan');
+  g.apply(0, { type: 'mulligan', handIds: [] });
+  assert.strictEqual(g.phase, 'play');
+  assert.strictEqual(g.players[0].hand.length, 5); // 4 + 첫 턴 드로우
+  assert.ok(g.players[1].hand.some((h) => h.cardId === 'supply'), '후공 추가보급은 멀리건 뒤에');
+}
+console.log('✓ 멀리건');
+
 function legalActions(g) {
+  if (g.phase === 'mulligan') return [{ type: 'mulligan', handIds: g.players[g.mulliganDone[0] ? 1 : 0].hand.filter(() => g.rng() < 0.4).map((h) => h.id) }];
   const p = g.current;
   const v = g.view(p);
   const acts = [{ type: 'end' }];
@@ -158,7 +215,8 @@ for (let s = 1; s <= 600; s++) {
     // 턴 종료는 낮은 확률로
     const nonEnd = acts.slice(1);
     const act = nonEnd.length && rng() < 0.85 ? nonEnd[Math.floor(rng() * nonEnd.length)] : acts[0];
-    try { g.apply(g.current, act); } catch (e) {
+    const who = act.type === 'mulligan' ? (g.mulliganDone[0] ? 1 : 0) : g.current;
+    try { g.apply(who, act); } catch (e) {
       if (e instanceof RuleError) throw new Error(`seed ${s}: 합법이라던 행동이 거부됨 ${JSON.stringify(act)}: ${e.message}`);
       throw e;
     }

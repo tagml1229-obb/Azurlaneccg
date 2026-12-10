@@ -61,8 +61,27 @@ class Game {
     this.addLog(`${this.players[this.first].name} 선공, ${this.players[second].name} 후공.`);
     this.draw(this.first, RULES.START_HAND[0]);
     this.draw(second, RULES.START_HAND[1]);
-    this.addToHand(second, 'supply');
-    this.startTurn();
+    // 멀리건: 두 플레이어가 교체할 카드를 고른 뒤 게임이 시작된다
+    this.phase = 'mulligan';
+    this.mulliganDone = [false, false];
+    this.addLog('멀리건: 교체할 카드를 고르세요.');
+  }
+
+  doMulligan(p, { handIds }) {
+    if (this.mulliganDone[p]) fail('이미 멀리건을 마쳤습니다.');
+    const pl = this.players[p];
+    const ids = Array.isArray(handIds) ? handIds : [];
+    const out = pl.hand.filter((h) => ids.includes(h.id));
+    pl.hand = pl.hand.filter((h) => !ids.includes(h.id));
+    this.draw(p, out.length); // 새 카드를 먼저 뽑고
+    for (const h of out) pl.deck.splice(Math.floor(this.rng() * (pl.deck.length + 1)), 0, h.cardId); // 버린 카드는 덱에 섞는다
+    this.mulliganDone[p] = true;
+    this.addLog(`${pl.name}이(가) 카드 ${out.length}장을 교체했다.`);
+    if (this.mulliganDone[0] && this.mulliganDone[1]) {
+      this.phase = 'play';
+      this.addToHand(1 - this.first, 'supply');
+      this.startTurn();
+    }
   }
 
   // ───────── 유틸 ─────────
@@ -142,7 +161,7 @@ class Game {
     return {
       uid: `u${this.seq++}`, cardId, owner, name: c.name, type: c.type,
       atk: c.atk, hp: c.hp, maxHp: c.hp, op: c.op, // op: 운용 코스트 (이동·공격 공통)
-      kw: [...c.kw], equips: [], summoned: true, moved: false, attacked: false,
+      kw: [...c.kw], equips: [], summoned: true, moved: false, attacked: false, attacks: 0, stunned: false,
     };
   }
 
@@ -152,7 +171,19 @@ class Game {
       this.addLog(`${pl.name}의 손패가 가득 차 [${CARDS[cardId].name}]이(가) 버려졌다.`);
       return;
     }
-    pl.hand.push({ id: `h${this.seq++}`, cardId });
+    pl.hand.push({ id: `h${this.seq++}`, cardId, costMod: 0 });
+  }
+
+  cost(h) { return Math.max(0, CARDS[h.cardId].cost + (h.costMod || 0)); }
+  maxAttacks(u) { return u.kw.includes('연격') ? 2 : 1; }
+
+  // 함선들에게 같은 종류의 트리거를 차례로 발동
+  trigger(units, key, ctxFn) {
+    for (const u of units) {
+      if (this.winner !== null) return;
+      const fx = this.fx(u, key);
+      if (fx && this.locate(u)) this.runEffects(u.owner, fx, ctxFn ? ctxFn(u) : { self: u });
+    }
   }
 
   draw(p, n = 1) {
@@ -185,25 +216,18 @@ class Game {
     this.turnNumber++;
     if (pl.maxFuel < RULES.FUEL_CAP) pl.maxFuel++;
     pl.fuel = pl.maxFuel;
-    for (const u of this.unitsOf(p)) { u.summoned = false; u.moved = false; u.attacked = false; }
+    for (const u of this.unitsOf(p)) { u.summoned = false; u.moved = false; u.attacked = false; u.attacks = 0; }
     this.addLog(`── ${this.turnNumber}턴: ${pl.name} ──`);
     this.draw(p, 1);
     this.checkWinner();
-    for (const u of this.unitsOf(p)) {
-      if (this.winner !== null) break;
-      const fx = this.fx(u, 'turnStart');
-      if (fx && this.locate(u)) this.runEffects(p, fx, { self: u });
-    }
+    this.trigger(this.unitsOf(p), 'turnStart');
     this.checkWinner();
   }
 
   endTurn() {
     const p = this.current;
-    for (const u of this.unitsOf(p)) {
-      if (this.winner !== null) break;
-      const fx = this.fx(u, 'turnEnd');
-      if (fx && this.locate(u)) this.runEffects(p, fx, { self: u });
-    }
+    this.trigger(this.unitsOf(p), 'turnEnd');
+    for (const u of this.unitsOf(p)) u.stunned = false; // 행동 불능은 자기 턴이 끝나면 풀린다
     this.checkWinner();
     if (this.winner !== null) return;
     this.current = 1 - p;
@@ -249,10 +273,33 @@ class Game {
   label(t) { return t.flag !== undefined ? `${this.name(t.flag)}의 기함` : t.name; }
 
   damage(t, n, quiet) {
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (t.flag !== undefined) this.players[t.flag].hp -= n;
-    else t.hp -= n;
+    else {
+      if (t.kw.includes('방벽')) {
+        t.kw.splice(t.kw.indexOf('방벽'), 1);
+        this.addLog(`${t.name}의 방벽이 피해를 막았다.`);
+        return 0;
+      }
+      t.hp -= n;
+      (this.damagedQueue = this.damagedQueue || []).push(t);
+    }
     if (!quiet) this.addLog(`${this.label(t)}에 ${n} 피해.`);
+    return n;
+  }
+
+  cond(p, name, ctx) {
+    const pl = this.players[p];
+    switch (name) {
+      case 'lowHp': return pl.hp <= RULES.LOW_HP;
+      case 'enemyLowHp': return this.players[1 - p].hp <= RULES.LOW_HP;
+      case 'controlFront': return this.front.owner === p;
+      case 'enemyFront': return this.front.owner === 1 - p;
+      case 'atFront': return !!ctx.self && this.front.units.includes(ctx.self);
+      case 'selfDamaged': return !!ctx.self && ctx.self.hp < ctx.self.maxHp;
+      case 'targetDead': return !!ctx.target && ctx.target.flag === undefined && !this.locate(ctx.target);
+      default: return false;
+    }
   }
 
   heal(t, n) {
@@ -275,16 +322,58 @@ class Game {
   }
 
   runEffect(p, e, ctx) {
+    if (e.times > 1) {
+      for (let i = 0; i < e.times && this.winner === null; i++) { this.runEffect(p, { ...e, times: 1 }, ctx); this.cleanup(); }
+      return false;
+    }
     const pl = this.players[p];
     const ships = (ts) => ts.filter((t) => t.flag === undefined && this.locate(t));
     const targets = () => this.resolveTo(p, e.to, ctx).filter((t) => t.flag !== undefined || this.locate(t));
+    const val = (v) => (v === 'selfAtk' ? (ctx.self ? ctx.self.atk : 0) : v);
     switch (e.type) {
       case 'if': {
-        const ok = e.cond === 'lowHp' ? pl.hp <= RULES.LOW_HP : false;
-        this.runEffects(p, ok ? e.then : e.else || [], ctx);
+        this.runEffects(p, this.cond(p, e.cond, ctx) ? e.then : e.else || [], ctx);
         break;
       }
-      case 'dmg': for (const t of targets()) this.damage(t, e.v); break;
+      case 'dmg': for (const t of targets()) this.damage(t, val(e.v)); break;
+      case 'stun':
+        for (const t of ships(targets())) { t.stunned = true; this.addLog(`${t.name} 행동 불능!`); }
+        break;
+      case 'refresh':
+        for (const t of ships(targets())) { t.attacks = 0; t.attacked = false; t.moved = false; t.summoned = false; this.addLog(`${t.name}이(가) 다시 행동할 수 있다.`); }
+        break;
+      case 'op':
+        for (const t of ships(targets())) { t.op = Math.max(0, t.op + e.v); this.addLog(`${t.name}의 운용 코스트가 ${t.op}이(가) 되었다.`); }
+        break;
+      case 'addCard':
+        for (let i = 0; i < (e.n || 1); i++) this.addToHand(e.who === 'enemy' ? 1 - p : p, e.card);
+        this.addLog(`${(e.who === 'enemy' ? this.players[1 - p] : pl).name}의 손에 [${CARDS[e.card].name}] ${e.n || 1}장.`);
+        break;
+      case 'tutor': {
+        const f = e.filter || {};
+        const i = pl.deck.findLastIndex((id) => {
+          const c = CARDS[id];
+          return (!f.kind || c.kind === f.kind) && (!f.type || c.type === f.type) && (f.maxCost === undefined || c.cost <= f.maxCost);
+        });
+        if (i >= 0) { const [id] = pl.deck.splice(i, 1); this.addToHand(p, id); this.addLog(`${pl.name}이(가) 덱에서 카드를 찾아왔다.`); }
+        break;
+      }
+      case 'handCost':
+        for (const h of pl.hand) {
+          const c = CARDS[h.cardId];
+          if (!e.kind || c.kind === e.kind) h.costMod = (h.costMod || 0) + e.v;
+        }
+        this.addLog(`${pl.name}의 손패 ${e.kind === 'ship' ? '함선' : e.kind === 'tactic' ? '명령' : '카드'} 비용 ${e.v}.`);
+        break;
+      case 'advance':
+        for (const t of ships(targets())) {
+          if (this.front.owner === 1 - t.owner || this.front.units.length >= RULES.FRONT_MAX || this.locate(t).zone === 'front') continue;
+          this.removeUnit(t);
+          this.front.units.push(t);
+          this.front.owner = t.owner;
+          this.addLog(`${t.name}이(가) 전선으로 돌입했다.`);
+        }
+        break;
       case 'dmgRand': {
         for (const t of targets()) this.damage(t, e.min + Math.floor(this.rng() * (e.max - e.min + 1)));
         break;
@@ -367,6 +456,15 @@ class Game {
         }
         this.updateFront();
       }
+      // 피격 후 살아남은 함선의 '피격 시' 효과
+      for (let guard = 0; guard < 20 && this.damagedQueue && this.damagedQueue.length && this.winner === null; guard++) {
+        const hit = [...new Set(this.damagedQueue)].filter((u) => this.locate(u) && u.hp > 0);
+        this.damagedQueue = [];
+        this.cleaning = false;
+        this.trigger(hit, 'damaged');
+        this.cleaning = true;
+      }
+      this.damagedQueue = [];
     } finally {
       this.cleaning = false;
     }
@@ -391,9 +489,10 @@ class Game {
   canMove(p, u) {
     const loc = this.locate(u);
     if (!loc || loc.zone !== 'rear' || u.owner !== p) return '후방의 함선만 전선으로 이동할 수 있습니다.';
+    if (u.stunned) return '행동 불능 상태입니다.';
     if (u.moved) return '이미 이동했습니다.';
     if (u.summoned && !u.kw.includes('기습')) return '출격한 턴에는 이동할 수 없습니다.';
-    if (u.attacked && u.type !== 'DD') return '공격한 함선은 이동할 수 없습니다 (구축함 제외).';
+    if (u.attacks > 0 && u.type !== 'DD') return '공격한 함선은 이동할 수 없습니다 (구축함 제외).';
     if (this.front.owner === 1 - p) return '적이 전선을 점령하고 있습니다.';
     if (this.front.units.length >= RULES.FRONT_MAX) return '전선이 가득 찼습니다.';
     if (this.players[p].fuel < u.op) return '연료가 부족합니다.';
@@ -422,6 +521,7 @@ class Game {
       const aa = items.filter((x) => isShip(x.t) && x.t.kw.includes('방공'));
       return (aa.length ? aa : items).map(id);
     }
+    if (u.kw.includes('정밀')) return items.map(id); // 정밀: 엄호 무시
     // 엄호: 같은 줄 양옆(기함 포함)을 지킨다. 엄호 함선끼리는 서로 지키지 않는다.
     const covered = (x) => (x.t === 'F' || !x.t.kw.includes('엄호')) &&
       [x.arr[x.i - 1], x.arr[x.i + 1]].some((n) => isShip(n) && n.kw.includes('엄호'));
@@ -430,7 +530,8 @@ class Game {
 
   canAttack(p, u) {
     if (u.owner !== p || !this.locate(u)) return '내 함선이 아닙니다.';
-    if (u.attacked) return '이미 공격했습니다.';
+    if (u.stunned) return '행동 불능 상태입니다.';
+    if (u.attacks >= this.maxAttacks(u)) return '이미 공격했습니다.';
     if (u.summoned && !u.kw.includes('기습')) return '출격한 턴에는 공격할 수 없습니다.';
     if (u.moved && u.type !== 'DD') return '이동한 함선은 공격할 수 없습니다 (구축함 제외).';
     if (u.atk <= 0) return '공격력이 0입니다.';
@@ -449,7 +550,7 @@ class Game {
   canPlay(p, h) {
     const c = CARDS[h.cardId];
     const pl = this.players[p];
-    if (pl.fuel < c.cost) return '연료가 부족합니다.';
+    if (pl.fuel < this.cost(h)) return '연료가 부족합니다.';
     if (c.kind === 'ship' && pl.rear.length >= RULES.REAR_MAX) return '후방이 가득 찼습니다.';
     if (c.kind === 'tactic' && c.target && !this.validTargets(p, c.target).length) return '대상이 없습니다.';
     if (c.kind === 'equip' && !this.cardTargets(p, c).length) return '장착할 수 있는 함선이 없습니다.';
@@ -467,6 +568,11 @@ class Game {
     if (action.type === 'concede') {
       this.winner = 1 - p;
       this.addLog(`${this.name(p)} 항복. ${this.name(1 - p)} 승리!`);
+      return;
+    }
+    if (this.phase === 'mulligan') {
+      if (action.type !== 'mulligan') fail('먼저 멀리건을 마쳐야 합니다.');
+      this.doMulligan(p, action);
       return;
     }
     if (p !== this.current) fail('상대의 턴입니다.');
@@ -497,7 +603,7 @@ class Game {
       }
     }
 
-    pl.fuel -= c.cost;
+    pl.fuel -= this.cost(h);
     pl.hand.splice(pl.hand.indexOf(h), 1);
 
     if (c.kind === 'counter') {
@@ -510,6 +616,7 @@ class Game {
       this.addLog(`${pl.name}: 명령 [${c.name}]${tRef ? ` → ${this.label(tRef)}` : ''}`);
       if (this.fireSecrets(1 - p, 'enemyTactic', {})) { this.addLog(`[${c.name}]이(가) 무효화되었다.`); return; }
       this.runEffects(p, c.effects, { target: tRef });
+      this.trigger(this.unitsOf(p), 'tactic');
       return;
     }
 
@@ -529,6 +636,7 @@ class Game {
     this.insertRear(p, u, pos);
     this.addLog(`${pl.name}: ${c.name} 출격.`);
     if (c.on.deploy) this.runEffects(p, c.on.deploy, { self: u, target: tRef });
+    if (this.locate(u)) this.trigger(this.unitsOf(p).filter((o) => o !== u), 'allyDeploy', (o) => ({ self: o, trigger: u }));
     if (this.locate(u)) this.fireSecrets(1 - p, 'enemyDeploy', { trigger: u });
     this.cleanup();
   }
@@ -546,7 +654,8 @@ class Game {
     this.front.owner = p;
     u.moved = true;
     this.addLog(`${u.name}이(가) 전선으로 이동.`);
-    this.fireSecrets(1 - p, 'enemyMove', { trigger: u });
+    this.trigger([u], 'move');
+    if (this.locate(u)) this.fireSecrets(1 - p, 'enemyMove', { trigger: u });
     this.cleanup();
   }
 
@@ -560,7 +669,11 @@ class Game {
     const pl = this.players[p];
     pl.fuel -= u.op;
     u.attacked = true;
+    u.attacks++;
     this.addLog(`${u.name} → ${this.label(t)} 공격!`);
+    this.trigger([u], 'attack', () => ({ self: u, target: t }));
+    if (!this.locate(u) || this.winner !== null) return;
+    if (t.flag === undefined && !this.locate(t)) return; // 공격 시 효과로 목표가 이미 격침
 
     if (t.flag !== undefined) {
       this.fireSecrets(t.flag, 'flagshipAttacked', { trigger: u });
@@ -574,8 +687,9 @@ class Game {
     if (t.type === 'CV') counter = 0; // 항모는 반격하지 못한다
     if (u.type === 'CV' && !t.kw.includes('방공')) counter = 0; // 항모 공격은 반격받지 않는다
     this.damage(t, u.atk);
-    if (counter > 0) this.damage(u, counter, true), this.addLog(`${u.name}이(가) 반격으로 ${counter} 피해.`);
+    if (counter > 0 && this.damage(u, counter, true)) this.addLog(`${u.name}이(가) 반격으로 ${counter} 피해.`);
     this.cleanup();
+    if (!this.locate(t) && this.locate(u)) this.trigger([u], 'kill', () => ({ self: u, trigger: t }));
   }
 
   // ───────── 플레이어별 화면 정보 ─────────
@@ -584,8 +698,9 @@ class Game {
       uid: u.uid, cardId: u.cardId, owner: u.owner, name: u.name, type: u.type,
       atk: u.atk, hp: u.hp, maxHp: u.maxHp, op: u.op,
       kw: u.kw, equips: u.equips, summoned: u.summoned, moved: u.moved, attacked: u.attacked,
+      attacks: u.attacks, maxAttacks: this.maxAttacks(u), stunned: u.stunned,
     });
-    const myTurn = this.current === p && this.winner === null;
+    const myTurn = this.current === p && this.winner === null && this.phase === 'play';
     const actions = {};
     if (myTurn) {
       for (const u of this.unitsOf(p)) {
@@ -603,6 +718,8 @@ class Game {
       first: this.first,
       turnNumber: this.turnNumber,
       winner: this.winner,
+      phase: this.phase,
+      mulliganDone: this.mulliganDone,
       rules: { REAR_MAX: RULES.REAR_MAX, FRONT_MAX: RULES.FRONT_MAX, START_HP: RULES.START_HP, LOW_HP: RULES.LOW_HP },
       players: this.players.map((pl, i) => ({
         name: pl.name, hp: pl.hp, fuel: pl.fuel, maxFuel: pl.maxFuel,
@@ -612,8 +729,8 @@ class Game {
       })),
       front: { owner: this.front.owner, units: this.front.units.map(unitView) },
       hand: this.players[p].hand.map((h) => {
-        const err = myTurn ? this.canPlay(p, h) : '상대의 턴입니다.';
-        return { id: h.id, cardId: h.cardId, playable: !err, err, targets: myTurn ? this.cardTargets(p, CARDS[h.cardId]) : null };
+        const err = myTurn ? this.canPlay(p, h) : this.phase === 'mulligan' ? '멀리건 중입니다.' : '상대의 턴입니다.';
+        return { id: h.id, cardId: h.cardId, cost: this.cost(h), playable: !err, err, targets: myTurn ? this.cardTargets(p, CARDS[h.cardId]) : null };
       }),
       actions,
       log: this.log.slice(-40),

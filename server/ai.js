@@ -9,7 +9,7 @@ function cloneGame(g, p) {
   const data = structuredClone({ players: g.players, front: g.front });
   Object.assign(c, {
     rng: Math.random, seq: g.seq, first: g.first, current: g.current,
-    turnNumber: g.turnNumber, winner: g.winner, log: [],
+    turnNumber: g.turnNumber, winner: g.winner, log: [], phase: g.phase, mulliganDone: [...g.mulliganDone],
     players: data.players, front: data.front,
   });
   c.players[1 - p].secrets = []; // 상대 대응 카드는 모르는 것으로 한다
@@ -20,10 +20,15 @@ function unitValue(u) {
   let v = u.atk * 1.2 + u.hp;
   if (u.kw.includes('엄호')) v += 1;
   if (u.kw.includes('방공')) v += 0.8;
+  if (u.kw.includes('방벽')) v += 1 + u.atk * 0.3;
+  if (u.kw.includes('연격')) v += u.atk * 0.6;
+  if (u.kw.includes('정밀')) v += 0.8;
   if (u.type === 'BB' || u.type === 'CV') v += 1.5;
+  v -= u.op * 0.4; // 운용 코스트가 낮을수록 굴리기 쉽다
   const on = CARDS[u.cardId].on;
-  if (on.turnStart || on.turnEnd) v += 2;
-  return v;
+  for (const k of ['turnStart', 'turnEnd', 'attack', 'kill', 'damaged', 'allyDeploy', 'tactic', 'move']) if (on[k]) v += 1.5;
+  if (u.stunned) v *= 0.7;
+  return Math.max(0.5, v);
 }
 
 // 엄호로 보호받는 함선 수 ('F' = 기함은 따로 계산)
@@ -79,8 +84,22 @@ function legalActions(g, p) {
   return acts;
 }
 
+// 멀리건: 비싼 카드와 함선이 없으면 쓸모없는 카드(장비)는 바꾼다. 싼 함선은 남긴다.
+function chooseMulligan(g, p) {
+  const hand = g.players[p].hand;
+  const cheapShips = hand.filter((h) => CARDS[h.cardId].kind === 'ship' && CARDS[h.cardId].cost <= 3).length;
+  const out = hand.filter((h) => {
+    const c = CARDS[h.cardId];
+    if (c.kind === 'ship') return c.cost >= 5;
+    if (c.kind === 'equip') return cheapShips === 0 || c.cost >= 3;
+    return c.cost >= 4;
+  });
+  return { type: 'mulligan', handIds: out.map((h) => h.id) };
+}
+
 /** 현재 플레이어(p)가 할 다음 행동 하나를 고른다. */
 function chooseAction(g, p) {
+  if (g.phase === 'mulligan') return chooseMulligan(g, p);
   const base = evaluate(g, p);
   let best = { type: 'end' }, bestScore = base + 0.3; // 행동할 가치가 약간은 있어야 함
   for (const a of legalActions(g, p)) {

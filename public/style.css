@@ -172,6 +172,19 @@ label input, label select { color: var(--text); font-size: 14px; }
 .hand .card.playable { box-shadow: 0 0 10px rgba(79,209,139,.7); }
 .hand .card.sel { transform: translateY(-16px); box-shadow: 0 0 14px var(--gold); }
 .hand .card.unplayable { filter: brightness(.7); }
+.card .cost.cheaper { background: #136b3a; border-color: #7cf0a2; }
+.card .cost.pricier { background: #7a1c1c; border-color: #ff8080; }
+.unit.shielded { outline: 2px solid #ffe27a; outline-offset: 2px; box-shadow: 0 0 10px rgba(255,226,122,.6); }
+.unit.stunned { filter: grayscale(.8) brightness(.75); }
+.unit.stunned .ucost { color: #ffd36b; }
+.mull-box { max-width: 900px; }
+.mull-box h2 { display: flex; gap: 12px; align-items: center; justify-content: center; }
+.mull-hand { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 14px 0; }
+.mull-hand .card { width: 140px; min-height: 190px; cursor: pointer; position: relative; transition: transform .1s; }
+.mull-hand .card:hover { transform: translateY(-6px); }
+.mull-hand .card.mull-out { transform: translateY(8px); }
+.mull-hand .card.mull-out::after { content: '교체'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 800; color: #ff8080; background: rgba(0,0,0,.55); border-radius: inherit; }
+.timer:empty { display: none; }
 
 .btn-end { padding: 8px 18px; font-weight: 700; }
 .btn-end.go { background: #b7860f; border-color: var(--gold); color: #111; }

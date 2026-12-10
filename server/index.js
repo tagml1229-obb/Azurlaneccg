@@ -70,16 +70,21 @@ class Room {
     if (!this.game || this.game.winner !== null || this.practice) return;
     this.deadline = Date.now() + TURN_MS;
     this.timer = setTimeout(() => {
-      if (!this.game || this.game.winner !== null) return;
-      this.game.addLog(`${this.game.name(this.game.current)}의 시간이 다 되었다.`);
-      this.game.endTurn();
+      const g = this.game;
+      if (!g || g.winner !== null) return;
+      if (g.phase === 'mulligan') {
+        [0, 1].forEach((i) => { if (!g.mulliganDone[i]) g.apply(i, { type: 'mulligan', handIds: [] }); });
+      } else {
+        g.addLog(`${g.name(g.current)}의 시간이 다 되었다.`);
+        g.endTurn();
+      }
       this.sync();
     }, TURN_MS);
   }
 
   sync() {
     if (this.game) {
-      const key = `${this.game.turnNumber}:${this.game.winner}`;
+      const key = `${this.game.phase}:${this.game.turnNumber}:${this.game.winner}`;
       if (key !== this.turnKey) { this.turnKey = key; this.resetTimer(); }
     }
     this.seats.forEach((s, i) => {
@@ -101,6 +106,13 @@ class Room {
   // AI 차례면 잠깐 쉬었다가 한 수씩 둔다 (사람이 볼 수 있게)
   runBot() {
     if (this.botTimer || !this.game || this.game.winner !== null) return;
+    const g = this.game;
+    if (g.phase === 'mulligan') {
+      // 멀리건은 바로 처리
+      this.seats.forEach((st, i) => { if (st.bot && !g.mulliganDone[i]) g.apply(i, chooseAction(g, i)); });
+      if (g.phase !== 'mulligan') this.sync();
+      return;
+    }
     const p = this.game.current;
     if (!this.seats[p] || !this.seats[p].bot) return;
     this.botTimer = setTimeout(() => {
