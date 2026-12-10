@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>벽람항로 CCG</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topnav">
+    <div class="logo">⚓ 벽람항로 <b>CCG</b></div>
+    <nav>
+      <button data-nav="lobby" class="active">대전</button>
+      <button data-nav="decks">덱 편집</button>
+      <button data-nav="rules">규칙</button>
+    </nav>
+    <div id="conn" class="conn">연결 중…</div>
+  </header>
+
+  <!-- 로비 -->
+  <section id="screen-lobby" class="screen active">
+    <div class="lobby">
+      <div class="panel">
+        <h2>출격 준비</h2>
+        <label>지휘관 이름 <input id="in-name" maxlength="16" placeholder="지휘관"></label>
+        <label>덱 <select id="in-deck"></select></label>
+        <div id="deck-status" class="small"></div>
+      </div>
+      <div class="panel">
+        <h2>빠른 대전</h2>
+        <p class="small">기본 모드(제네시스 100점)로 대기 중인 상대와 바로 매칭합니다.</p>
+        <button id="btn-quick" class="primary big">빠른 대전 시작</button>
+      </div>
+      <div class="panel">
+        <h2>친구와 대전</h2>
+        <div class="row">
+          <select id="in-mode"></select>
+          <button id="btn-create" class="primary">방 만들기</button>
+        </div>
+        <div class="row">
+          <input id="in-code" maxlength="5" placeholder="방 코드" style="text-transform:uppercase">
+          <button id="btn-join">참가</button>
+        </div>
+      </div>
+      <div id="waiting" class="panel waiting hidden">
+        <h2>상대를 기다리는 중…</h2>
+        <div class="code-big" id="wait-code"></div>
+        <p class="small" id="wait-desc"></p>
+        <button id="btn-copy">초대 링크 복사</button>
+        <button id="btn-cancel">취소</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 덱 편집 -->
+  <section id="screen-decks" class="screen">
+    <div class="deckedit">
+      <aside class="panel deck-list">
+        <h3>내 덱</h3>
+        <div id="my-decks"></div>
+        <button id="btn-newdeck" class="primary">+ 새 덱</button>
+      </aside>
+      <div class="panel collection">
+        <div class="row wrap">
+          <input id="de-name" placeholder="덱 이름" maxlength="24">
+          <label>메인 <select id="de-main"></select></label>
+          <label>동맹 <select id="de-ally"></select></label>
+          <select id="de-filter">
+            <option value="all">전체</option>
+            <option value="main">메인만</option>
+            <option value="ally">동맹만</option>
+          </select>
+        </div>
+        <p class="small">클릭: 추가 · 우클릭: 빼기</p>
+        <div id="de-cards" class="card-grid"></div>
+      </div>
+      <aside class="panel deck-contents">
+        <h3 id="de-title">덱</h3>
+        <div id="de-stats" class="small"></div>
+        <div id="de-errors" class="errors"></div>
+        <div id="de-list"></div>
+        <div class="row wrap">
+          <button id="btn-autofill">스타터로 채우기</button>
+          <button id="btn-clear">비우기</button>
+          <button id="btn-save" class="primary">저장</button>
+          <button id="btn-delete" class="danger">삭제</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 규칙 -->
+  <section id="screen-rules" class="screen">
+    <div class="panel rules" id="rules-body"></div>
+  </section>
+
+  <!-- 게임 -->
+  <section id="screen-game" class="screen">
+    <div class="game">
+      <div class="board-wrap">
+        <div class="pbar" id="opp-bar"></div>
+        <div class="board">
+          <div class="lane" id="lane-opp"></div>
+          <div class="lane front" id="lane-front"></div>
+          <div class="lane" id="lane-me"></div>
+        </div>
+        <div class="pbar me" id="me-bar"></div>
+        <div class="hand" id="hand"></div>
+      </div>
+      <aside class="side">
+        <div class="preview" id="preview"><div class="small muted">카드에 마우스를 올리면 자세히 볼 수 있습니다.</div></div>
+        <div class="log" id="log"></div>
+        <button id="btn-concede" class="danger small-btn">항복</button>
+      </aside>
+    </div>
+    <div id="hint" class="hint hidden"></div>
+    <div id="result" class="overlay hidden"></div>
+  </section>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/shared/cards.js"></script>
+  <script src="/shared/deck.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "azurlane-ccg",
+  "version": "0.1.0",
+  "private": true,
+  "description": "벽람항로 팬게임 CCG — 웹 멀티플레이",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node test/engine.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "socket.io": "^4.8.1"
+  }
+}

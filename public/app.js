@@ -1,0 +1,579 @@
+/* global io, AL_CARDS, AL_DECK */
+'use strict';
+const { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE } = AL_CARDS;
+const { validateDeck, buildStarterDeck, MODES, RARITY_MAX, DECK_SIZE, ALLY_MAX } = AL_DECK;
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const RARITY_ORDER = { R: 0, SR: 1, SSR: 2, UR: 3 };
+
+// ───────── 저장소 ─────────
+const STARTERS = [['eu', 'nu'], ['rn', 'ir'], ['mb', 'vi'], ['se', 'sd'], ['sd', 'se'], ['nu', 'eu'], ['ir', 'rn'], ['vi', 'mb']]
+  .map(([m, a]) => ({ ...buildStarterDeck(m, a), key: `starter:${m}-${a}`, starter: true }));
+
+const store = {
+  get name() { return localStorage.getItem('al_name') || ''; },
+  set name(v) { localStorage.setItem('al_name', v); },
+  get decks() { try { return JSON.parse(localStorage.getItem('al_decks')) || []; } catch { return []; } },
+  set decks(v) { localStorage.setItem('al_decks', JSON.stringify(v)); },
+  get deckKey() { return localStorage.getItem('al_deck') || STARTERS[0].key; },
+  set deckKey(v) { localStorage.setItem('al_deck', v); },
+  get session() { try { return JSON.parse(sessionStorage.getItem('al_session')); } catch { return null; } },
+  set session(v) { if (v) sessionStorage.setItem('al_session', JSON.stringify(v)); else sessionStorage.removeItem('al_session'); },
+};
+function allDecks() { return [...store.decks.map((d) => ({ ...d, key: `my:${d.id}` })), ...STARTERS]; }
+function currentDeck() { return allDecks().find((d) => d.key === store.deckKey) || STARTERS[0]; }
+
+// ───────── 공통 UI ─────────
+let toastTimer;
+function toast(msg, info) {
+  if (!msg) return;
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (info ? ' info' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+}
+
+function showScreen(name) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === `screen-${name}`));
+  document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === name));
+  document.querySelector('.topnav nav').classList.toggle('hidden', name === 'game');
+  if (name === 'decks') renderDeckEditor();
+  if (name === 'lobby') renderLobby();
+}
+document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => showScreen(b.dataset.nav)));
+
+function cardHTML(cardId, { extra = '', cls = '', attrs = '' } = {}) {
+  const c = CARDS[cardId];
+  const f = FACTIONS[c.faction];
+  const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}` : c.kind === 'tactic' ? '📜 명령' : '🔒 대응';
+  const stats = c.kind === 'ship'
+    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">이동 ${c.move} · 공격 ${c.atkCost}</span><span class="hp">♥ ${c.hp}</span></div>` : '';
+  return `<div class="card r-${c.rarity} ${cls}" style="--fc:${f ? f.color : '#666'}" data-card="${c.id}" ${attrs}>
+    <div class="cost">${c.cost}</div>
+    ${c.gp ? `<div class="gp">${c.gp}점</div>` : ''}
+    <div class="cname">${esc(c.name)}</div>
+    <div class="ctype"><span>${kind}</span><span>${f ? f.name : ''} · ${c.rarity}</span></div>
+    ${c.kw && c.kw.length ? `<div class="ckw">${c.kw.join(' · ')}</div>` : ''}
+    <div class="ctext">${esc(c.text || '')}</div>
+    ${stats}${extra}
+  </div>`;
+}
+
+function preview(cardId, unit) {
+  const c = CARDS[cardId];
+  if (!c) return;
+  const kws = new Set([...(c.kw || []), ...((unit && unit.kw) || [])]);
+  let extra = '';
+  if (unit) {
+    extra = `<div class="small">현재 ⚔ ${unit.atk} / ♥ ${unit.hp} (최대 ${unit.maxHp})${unit.kw.length ? ' · ' + unit.kw.join(', ') : ''}</div>`;
+  }
+  const typeHelp = c.kind === 'ship' ? `<div class="kwhelp"><b>${TYPES[c.type].name}</b>: 사거리 ${TYPES[c.type].range}${c.type === 'DD' ? ', 같은 턴에 이동·공격 가능' : ''}${c.type === 'CV' ? ', 반격을 받지도 주지도 않음' : ''}</div>` : '';
+  $('#preview').innerHTML = cardHTML(cardId, { extra }) + typeHelp +
+    [...kws].map((k) => `<div class="kwhelp"><b>${k}</b>: ${KEYWORDS[k]}</div>`).join('');
+}
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest('[data-card]');
+  if (!el || !$('#screen-game').classList.contains('active')) return;
+  const u = el.dataset.ref && findUnitView(el.dataset.ref);
+  preview(el.dataset.card, u);
+});
+
+// ───────── 소켓 ─────────
+const socket = io();
+let S = null; // 서버에서 받은 최신 상태 { room, game, deadline, serverNow }
+let clockSkew = 0;
+
+socket.on('connect', () => {
+  $('#conn').textContent = '서버 연결됨';
+  $('#conn').className = 'conn ok';
+  const sess = store.session;
+  if (sess) {
+    socket.emit('room:rejoin', sess, (r) => {
+      if (r.error) { store.session = null; S = null; showScreen('lobby'); }
+    });
+  }
+});
+socket.on('disconnect', () => { $('#conn').textContent = '연결 끊김 — 재접속 중…'; $('#conn').className = 'conn bad'; });
+
+socket.on('state', (st) => {
+  const prev = S;
+  S = st;
+  clockSkew = st.serverNow - Date.now();
+  if (st.game) {
+    if (!prev || !prev.game || prev.game.turnNumber !== st.game.turnNumber) sel = null;
+    if (!$('#screen-game').classList.contains('active')) showScreen('game');
+    renderGame(prev && prev.game);
+  } else {
+    renderWaiting();
+  }
+});
+
+function enterRoom(r) {
+  if (r.error) return toast(r.error);
+  store.session = { code: r.code, token: r.token };
+}
+function act(action) {
+  socket.emit('game:action', action, (r) => { if (r && r.error) toast(r.error); });
+  sel = null;
+}
+
+// ───────── 로비 ─────────
+function renderLobby() {
+  $('#in-name').value = store.name;
+  const sel = $('#in-deck');
+  const mine = store.decks;
+  sel.innerHTML =
+    (mine.length ? `<optgroup label="내 덱">${mine.map((d) => `<option value="my:${d.id}">${esc(d.name)}</option>`).join('')}</optgroup>` : '') +
+    `<optgroup label="스타터 덱">${STARTERS.map((d) => `<option value="${d.key}">${esc(d.name)}</option>`).join('')}</optgroup>`;
+  sel.value = currentDeck().key;
+  $('#in-mode').innerHTML = Object.entries(MODES).map(([k, m]) => `<option value="${k}">${m.name} 모드${isFinite(m.limit) ? ` (${m.limit}점)` : ''}</option>`).join('');
+  updateDeckStatus();
+  renderWaiting();
+}
+function updateDeckStatus() {
+  const d = currentDeck();
+  const std = validateDeck(d, 'standard');
+  const unl = validateDeck(d, 'unlimited');
+  $('#deck-status').innerHTML = `${d.count ?? std.count}장 · 제네시스 ${std.points}점 · ` +
+    (std.ok ? '<span style="color:var(--green)">기본 모드 사용 가능</span>' : unl.ok ? '<span style="color:var(--gold)">무제한 모드만 가능</span>' : `<span style="color:var(--red)">${esc(std.errors[0])}</span>`);
+}
+$('#in-name').addEventListener('change', (e) => { store.name = e.target.value.trim(); });
+$('#in-deck').addEventListener('change', (e) => { store.deckKey = e.target.value; updateDeckStatus(); });
+
+function lobbyPayload() {
+  store.name = $('#in-name').value.trim();
+  const d = currentDeck();
+  return { name: store.name || '지휘관', deck: { main: d.main, ally: d.ally, cards: d.cards } };
+}
+$('#btn-quick').addEventListener('click', () => socket.emit('room:quick', lobbyPayload(), enterRoom));
+$('#btn-create').addEventListener('click', () => socket.emit('room:create', { ...lobbyPayload(), mode: $('#in-mode').value }, enterRoom));
+$('#btn-join').addEventListener('click', () => socket.emit('room:join', { ...lobbyPayload(), code: $('#in-code').value }, enterRoom));
+$('#btn-cancel').addEventListener('click', () => {
+  socket.emit('room:leave', {}, () => {});
+  store.session = null; S = null; renderWaiting();
+});
+$('#btn-copy').addEventListener('click', () => {
+  if (!S) return;
+  const url = `${location.origin}${location.pathname}?room=${S.room.code}`;
+  navigator.clipboard.writeText(url).then(() => toast('초대 링크를 복사했습니다.', true), () => toast(url, true));
+});
+
+function renderWaiting() {
+  const waiting = S && S.room && !S.game;
+  $('#waiting').classList.toggle('hidden', !waiting);
+  if (!waiting) return;
+  $('#wait-code').textContent = S.room.isPublic ? '매칭 중' : S.room.code;
+  $('#wait-desc').textContent = S.room.isPublic ? '빠른 대전 상대를 찾고 있습니다…' : `${S.room.modeName} 모드 · 친구에게 코드나 링크를 보내 주세요.`;
+  $('#btn-copy').classList.toggle('hidden', S.room.isPublic);
+}
+
+// URL의 ?room=CODE 로 바로 참가
+{
+  const code = new URLSearchParams(location.search).get('room');
+  if (code) $('#in-code').value = code.toUpperCase();
+}
+
+// ───────── 덱 편집 ─────────
+let editing = null; // { id, name, main, ally, cards }
+function newDeck() {
+  return { id: Date.now().toString(36), name: '새 덱', main: 'eu', ally: 'nu', cards: {} };
+}
+function renderDeckEditor() {
+  if (!editing) {
+    const cur = currentDeck();
+    editing = cur.starter ? { ...newDeck(), name: cur.name, main: cur.main, ally: cur.ally, cards: { ...cur.cards } }
+      : JSON.parse(JSON.stringify(store.decks.find((d) => `my:${d.id}` === cur.key)));
+  }
+  // 내 덱 목록
+  $('#my-decks').innerHTML = store.decks.map((d) => `<div class="deck-item ${editing.id === d.id ? 'sel' : ''}" data-id="${d.id}">${esc(d.name)}<div class="small">${FACTIONS[d.main].name} + ${FACTIONS[d.ally].name}</div></div>`).join('') ||
+    '<div class="small">저장된 덱이 없습니다.</div>';
+  const fOpts = (v) => Object.entries(FACTIONS).map(([k, f]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${f.name}</option>`).join('');
+  $('#de-name').value = editing.name;
+  $('#de-main').innerHTML = fOpts(editing.main);
+  $('#de-ally').innerHTML = fOpts(editing.ally);
+  renderCollection();
+  renderDeckContents();
+}
+function renderCollection() {
+  const filter = $('#de-filter').value;
+  const facs = filter === 'main' ? [editing.main] : filter === 'ally' ? [editing.ally] : [editing.main, editing.ally];
+  const ids = COLLECTIBLE.filter((id) => facs.includes(CARDS[id].faction))
+    .sort((a, b) => (CARDS[a].faction === editing.main ? 0 : 1) - (CARDS[b].faction === editing.main ? 0 : 1) || CARDS[a].cost - CARDS[b].cost || CARDS[a].name.localeCompare(CARDS[b].name));
+  $('#de-cards').innerHTML = ids.map((id) => {
+    const n = editing.cards[id] || 0;
+    return cardHTML(id, { cls: n >= RARITY_MAX[CARDS[id].rarity] ? 'dim' : '', extra: n ? `<div class="owned">${n}/${RARITY_MAX[CARDS[id].rarity]}</div>` : '' });
+  }).join('');
+}
+function renderDeckContents() {
+  const v = validateDeck(editing, 'standard');
+  const ids = Object.keys(editing.cards).filter((id) => editing.cards[id] > 0)
+    .sort((a, b) => CARDS[a].cost - CARDS[b].cost || CARDS[a].name.localeCompare(CARDS[b].name));
+  $('#de-title').textContent = editing.name || '덱';
+  $('#de-stats').innerHTML = `카드 <b>${v.count}</b>/${DECK_SIZE} · 동맹 <b>${v.allyCount}</b>/${ALLY_MAX} · 제네시스 <b>${v.points}</b>/${MODES.standard.limit}점`;
+  const unl = validateDeck(editing, 'unlimited');
+  $('#de-errors').className = 'errors' + (v.ok ? ' ok' : '');
+  $('#de-errors').innerHTML = v.ok ? '✓ 기본 모드 사용 가능' : v.errors.map(esc).join('<br>') + (unl.ok ? '<br><span style="color:var(--gold)">무제한 모드는 사용 가능</span>' : '');
+  $('#de-list').innerHTML = ids.map((id) => {
+    const c = CARDS[id];
+    return `<div class="deck-row" data-card="${id}" style="--fc:${FACTIONS[c.faction].color}"><span class="c">${c.cost}</span><span class="n">${esc(c.name)} <span class="small">${c.rarity}${c.gp ? ` · ${c.gp}점` : ''}</span></span><span class="x">×${editing.cards[id]}</span></div>`;
+  }).join('');
+}
+function changeCount(id, d) {
+  const c = CARDS[id];
+  const n = Math.max(0, Math.min(RARITY_MAX[c.rarity], (editing.cards[id] || 0) + d));
+  if (n) editing.cards[id] = n; else delete editing.cards[id];
+  renderCollection(); renderDeckContents();
+}
+$('#de-cards').addEventListener('click', (e) => { const el = e.target.closest('[data-card]'); if (el) changeCount(el.dataset.card, 1); });
+$('#de-cards').addEventListener('contextmenu', (e) => { const el = e.target.closest('[data-card]'); if (el) { e.preventDefault(); changeCount(el.dataset.card, -1); } });
+$('#de-list').addEventListener('click', (e) => { const el = e.target.closest('[data-card]'); if (el) changeCount(el.dataset.card, -1); });
+$('#de-name').addEventListener('input', (e) => { editing.name = e.target.value; $('#de-title').textContent = editing.name; });
+$('#de-filter').addEventListener('change', renderCollection);
+function onFactionChange() {
+  editing.main = $('#de-main').value;
+  editing.ally = $('#de-ally').value;
+  for (const id of Object.keys(editing.cards)) if (![editing.main, editing.ally].includes(CARDS[id].faction)) delete editing.cards[id];
+  renderCollection(); renderDeckContents();
+}
+$('#de-main').addEventListener('change', onFactionChange);
+$('#de-ally').addEventListener('change', onFactionChange);
+$('#btn-autofill').addEventListener('click', () => {
+  if (editing.main === editing.ally) return toast('메인과 동맹 진영은 달라야 합니다.');
+  editing.cards = buildStarterDeck(editing.main, editing.ally).cards;
+  renderCollection(); renderDeckContents();
+});
+$('#btn-clear').addEventListener('click', () => { editing.cards = {}; renderCollection(); renderDeckContents(); });
+$('#btn-newdeck').addEventListener('click', () => { editing = newDeck(); renderDeckEditor(); });
+$('#btn-save').addEventListener('click', () => {
+  editing.name = editing.name.trim() || '이름 없는 덱';
+  const decks = store.decks;
+  const i = decks.findIndex((d) => d.id === editing.id);
+  if (i >= 0) decks[i] = editing; else decks.push(editing);
+  store.decks = decks;
+  store.deckKey = `my:${editing.id}`;
+  editing = JSON.parse(JSON.stringify(editing));
+  toast('저장했습니다. 로비에서 이 덱이 선택됩니다.', true);
+  renderDeckEditor();
+});
+$('#btn-delete').addEventListener('click', () => {
+  if (!store.decks.some((d) => d.id === editing.id)) { editing = newDeck(); return renderDeckEditor(); }
+  if (!confirm(`'${editing.name}' 덱을 삭제할까요?`)) return;
+  store.decks = store.decks.filter((d) => d.id !== editing.id);
+  if (store.deckKey === `my:${editing.id}`) store.deckKey = STARTERS[0].key;
+  editing = newDeck();
+  renderDeckEditor();
+});
+$('#my-decks').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-id]');
+  if (!el) return;
+  editing = JSON.parse(JSON.stringify(store.decks.find((d) => d.id === el.dataset.id)));
+  renderDeckEditor();
+});
+document.addEventListener('mouseover', (e) => {
+  if (!$('#screen-decks').classList.contains('active')) return;
+  const el = e.target.closest('#de-list [data-card]');
+  if (el) el.title = CARDS[el.dataset.card].text || '';
+});
+
+// ───────── 게임 화면 ─────────
+let sel = null;
+// sel: { kind:'play', id, step:'pos'|'target', pos } | { kind:'unit', uid }
+
+function G() { return S && S.game; }
+function me() { return G().players[G().you]; }
+function opp() { return G().players[1 - G().you]; }
+function myTurn() { return G().current === G().you && G().winner === null; }
+function findUnitView(ref) {
+  const g = G();
+  if (!g) return null;
+  return [...g.players[0].rear, ...g.players[1].rear, ...g.front.units].find((u) => u.uid === ref) || null;
+}
+
+function targetSet() {
+  const g = G();
+  if (!sel || !myTurn()) return new Set();
+  if (sel.kind === 'unit') return new Set((g.actions[sel.uid] || {}).targets || []);
+  if (sel.kind === 'play' && sel.step === 'target') {
+    const h = g.hand.find((x) => x.id === sel.id);
+    return new Set((h && h.targets) || []);
+  }
+  return new Set();
+}
+
+function fuelHTML(p) {
+  const cells = [];
+  const n = Math.max(p.maxFuel, p.fuel);
+  for (let i = 0; i < n; i++) cells.push(`<i class="${i < p.fuel ? (i >= p.maxFuel ? 'extra' : 'on') : ''}"></i>`);
+  return `<div class="fuel" title="연료">⛽ ${p.fuel}/${p.maxFuel} ${cells.join('')}</div>`;
+}
+
+function unitHTML(u, { mine, targets }) {
+  const g = G();
+  const c = CARDS[u.cardId];
+  const a = mine && myTurn() ? g.actions[u.uid] : null;
+  const ready = a && (a.canMove || a.targets.length);
+  const cls = ['unit',
+    ready ? 'ready' : '',
+    mine && myTurn() && !ready ? 'done' : '',
+    sel && sel.kind === 'unit' && sel.uid === u.uid ? 'sel' : '',
+    targets.has(u.uid) ? 'targetable' : '',
+  ].join(' ');
+  const state = u.summoned && !u.kw.includes('기습') ? '출격 대기' : '';
+  return `<div class="${cls}" data-ref="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color}">
+    <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
+    <div class="uname">${esc(u.name)}</div>
+    <div class="ukw">${u.kw.join(' ')}</div>
+    <div class="ucost">${state || `이동 ${u.move} · 공격 ${u.atkCost}`}</div>
+    <div class="atk ${u.atk > c.atk ? 'buffed' : ''}">${u.atk}</div>
+    <div class="hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</div>
+  </div>`;
+}
+
+function flagHTML(pIdx, targets) {
+  const p = G().players[pIdx];
+  const low = p.hp <= G().rules.LOW_HP;
+  return `<div class="flag ${targets.has('f' + pIdx) ? 'targetable' : ''}" data-ref="f${pIdx}">
+    <div class="ficon">🚩</div><div class="fhp ${low ? 'low' : ''}">${p.hp}</div><div class="flabel">기함</div></div>`;
+}
+
+function laneHTML(units, { mine, gaps, targets, flag }) {
+  const parts = [];
+  if (flag !== undefined) parts.push(flagHTML(flag, targets));
+  units.forEach((u, i) => {
+    if (gaps) parts.push(`<div class="gap" data-pos="${i}"></div>`);
+    parts.push(unitHTML(u, { mine, targets }));
+  });
+  if (gaps) parts.push(`<div class="gap" data-pos="${units.length}"></div>`);
+  return parts.join('');
+}
+
+function renderGame(prevGame) {
+  const g = G();
+  if (!g) return;
+  const you = g.you;
+  const targets = targetSet();
+  const m = me(), o = opp();
+  const turn = myTurn();
+
+  // 상태가 사라진 선택 해제
+  if (sel && sel.kind === 'unit' && !g.actions[sel.uid]) sel = null;
+  if (sel && sel.kind === 'play' && !g.hand.some((h) => h.id === sel.id)) sel = null;
+
+  const oppConnected = S.room.seats[1 - you] && S.room.seats[1 - you].connected;
+  $('#opp-bar').className = 'pbar' + (g.current !== you && g.winner === null ? ' turn' : '');
+  $('#opp-bar').innerHTML = `<span class="pname">${esc(o.name)}</span>${fuelHTML(o)}
+    <span>✋ ${o.handCount}</span><span>📚 ${o.deckCount}</span>
+    <div class="secrets">${o.secrets ? Array.from({ length: o.secrets }, () => '<span class="secret" title="숨겨진 대응 카드">? 대응</span>').join('') : ''}</div>
+    ${oppConnected ? '' : '<span class="banner">상대 연결 끊김 — 60초 내 복귀하지 않으면 승리</span>'}
+    <span class="spacer"></span>${g.current !== you ? '<span class="timer" id="timer"></span>' : ''}`;
+
+  $('#me-bar').className = 'pbar me' + (turn ? ' turn' : '');
+  $('#me-bar').innerHTML = `<span class="pname">${esc(m.name)}</span>${fuelHTML(m)}
+    <span>📚 ${m.deckCount}</span>
+    <div class="secrets">${m.secrets.map((id) => `<span class="secret" data-card="${id}" title="${esc(CARDS[id].text)}">${esc(CARDS[id].name)}</span>`).join('')}</div>
+    <span class="spacer"></span>${turn ? '<span class="timer" id="timer"></span>' : ''}
+    <button class="btn-end ${turn && !anyActionLeft() ? 'go' : ''}" id="btn-end" ${turn ? '' : 'disabled'}>${turn ? '턴 종료' : '상대 턴'}</button>`;
+
+  const placingShip = sel && sel.kind === 'play' && sel.step === 'pos';
+  const movingUnit = sel && sel.kind === 'unit' && g.actions[sel.uid] && g.actions[sel.uid].canMove;
+
+  $('#lane-opp').innerHTML = `<div class="lane-label">적 후방</div>` + laneHTML(o.rear, { mine: false, targets, flag: 1 - you });
+  const fr = g.front;
+  const frontOwner = fr.owner === null ? '비어 있음' : fr.owner === you ? '아군 점령' : '적 점령';
+  $('#lane-front').className = 'lane front' + (fr.owner === you ? ' own-me' : fr.owner === null ? '' : ' own-opp') + (movingUnit ? ' droppable' : '');
+  $('#lane-front').innerHTML = `<div class="lane-label">전선<br><span class="small">${frontOwner}</span></div>` +
+    laneHTML(fr.units, { mine: fr.owner === you, targets, gaps: movingUnit });
+  $('#lane-me').className = 'lane' + (placingShip ? ' droppable' : '');
+  $('#lane-me').innerHTML = `<div class="lane-label">아군 후방<br><span class="small">${m.rear.length}/${g.rules.REAR_MAX}</span></div>` +
+    laneHTML(m.rear, { mine: true, targets, flag: you, gaps: placingShip });
+
+  $('#hand').innerHTML = g.hand.map((h) => cardHTML(h.cardId, {
+    cls: [turn && h.playable ? 'playable' : 'unplayable', sel && sel.kind === 'play' && sel.id === h.id ? 'sel' : ''].join(' '),
+    attrs: `data-hand="${h.id}"`,
+  })).join('');
+
+  // 로그
+  const logEl = $('#log');
+  logEl.innerHTML = g.log.map((l) => `<div class="${l.text.startsWith('──') ? 'turn' : ''}">${esc(l.text)}</div>`).join('');
+  logEl.scrollTop = logEl.scrollHeight;
+
+  // 힌트
+  let hint = '';
+  if (sel && sel.kind === 'play') hint = sel.step === 'pos' ? '함선을 놓을 위치(초록 칸)를 고르세요. (우클릭/Esc 취소)' : '대상을 고르세요. (우클릭/Esc 취소)';
+  else if (sel && sel.kind === 'unit') {
+    const a = g.actions[sel.uid];
+    hint = [a.targets.length ? '빨간 목표를 클릭해 공격' : a.atkErr ? `공격 불가: ${a.atkErr}` : '', a.canMove ? '전선의 초록 칸을 클릭해 이동' : a.moveErr ? `이동 불가: ${a.moveErr}` : ''].filter(Boolean).join(' · ');
+  }
+  $('#hint').textContent = hint;
+  $('#hint').classList.toggle('hidden', !hint);
+
+  // 피해 깜빡임
+  if (prevGame) {
+    const prevHp = new Map();
+    [...prevGame.players[0].rear, ...prevGame.players[1].rear, ...prevGame.front.units].forEach((u) => prevHp.set(u.uid, u.hp));
+    document.querySelectorAll('.unit[data-ref]').forEach((el) => {
+      const u = findUnitView(el.dataset.ref);
+      if (prevHp.has(u.uid) && prevHp.get(u.uid) > u.hp) el.classList.add('flash');
+    });
+    [0, 1].forEach((i) => {
+      if (prevGame.players[i].hp > g.players[i].hp) document.querySelector(`.flag[data-ref="f${i}"]`)?.classList.add('flash');
+    });
+  }
+
+  renderResult();
+  tickTimer();
+}
+
+function anyActionLeft() {
+  const g = G();
+  return g.hand.some((h) => h.playable && h.cardId !== 'supply') || Object.values(g.actions).some((a) => a.canMove || a.targets.length);
+}
+
+function renderResult() {
+  const g = G();
+  const el = $('#result');
+  if (g.winner === null) { el.classList.add('hidden'); return; }
+  const you = g.you;
+  const title = g.winner === -1 ? '<h1>무승부</h1>' : g.winner === you ? '<h1 class="win">승리!</h1>' : '<h1 class="lose">패배</h1>';
+  const iAsked = S.room.rematch.includes(you), oppAsked = S.room.rematch.includes(1 - you);
+  const oppGone = !S.room.seats[1 - you] || !S.room.seats[1 - you].connected;
+  el.innerHTML = `<div class="box">${title}
+    <p class="small">${g.turnNumber}턴 · ${esc(g.log[g.log.length - 1]?.text || '')}</p>
+    ${oppAsked && !iAsked ? '<p>상대가 재대결을 원합니다!</p>' : ''}
+    <div class="row">
+      <button class="primary" id="btn-rematch" ${iAsked || oppGone ? 'disabled' : ''}>${iAsked ? '상대 대기 중…' : '재대결'}</button>
+      <button id="btn-tolobby">로비로</button>
+      <button id="btn-hide">보드 보기</button>
+    </div></div>`;
+  if (!el.dataset.hidden) el.classList.remove('hidden');
+}
+
+function tickTimer() {
+  const t = $('#timer');
+  if (!t || !S || !S.deadline) return;
+  const left = Math.max(0, Math.ceil((S.deadline - (Date.now() + clockSkew)) / 1000));
+  t.textContent = `⏱ ${left}`;
+  t.classList.toggle('low', left <= 15);
+}
+setInterval(tickTimer, 500);
+
+// ───────── 게임 입력 ─────────
+$('#screen-game').addEventListener('click', (e) => {
+  const g = G();
+  if (!g) return;
+  const t = e.target;
+  if (t.closest('#btn-end')) { act({ type: 'end' }); return; }
+  if (t.closest('#btn-rematch')) { socket.emit('game:rematch', {}, (r) => r.error && toast(r.error)); return; }
+  if (t.closest('#btn-tolobby')) { leaveGame(); return; }
+  if (t.closest('#btn-hide')) { $('#result').dataset.hidden = '1'; $('#result').classList.add('hidden'); return; }
+  if (t.closest('#btn-concede')) {
+    if (g.winner === null) { if (confirm('항복할까요?')) act({ type: 'concede' }); }
+    else { delete $('#result').dataset.hidden; renderResult(); }
+    return;
+  }
+  if (!myTurn()) return;
+
+  const gap = t.closest('.gap');
+  if (gap) {
+    const pos = Number(gap.dataset.pos);
+    if (sel && sel.kind === 'play') return choosePos(pos);
+    if (sel && sel.kind === 'unit') return act({ type: 'move', uid: sel.uid, pos });
+  }
+
+  const handEl = t.closest('[data-hand]');
+  if (handEl) return onHandClick(handEl.dataset.hand);
+
+  const refEl = t.closest('[data-ref]');
+  if (refEl) return onRefClick(refEl.dataset.ref);
+
+  // 전선 빈 칸 클릭으로 이동 (전선이 비었을 때)
+  if (t.closest('#lane-front') && sel && sel.kind === 'unit' && g.actions[sel.uid]?.canMove) {
+    return act({ type: 'move', uid: sel.uid, pos: g.front.units.length });
+  }
+  if (sel) { sel = null; renderGame(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sel) { sel = null; renderGame(); } });
+$('#screen-game').addEventListener('contextmenu', (e) => { if (sel) { e.preventDefault(); sel = null; renderGame(); } });
+
+function onHandClick(id) {
+  const g = G();
+  const h = g.hand.find((x) => x.id === id);
+  if (!h) return;
+  if (sel && sel.kind === 'play' && sel.id === id) { sel = null; return renderGame(); }
+  if (!h.playable) return toast(h.err);
+  const c = CARDS[h.cardId];
+  if (c.kind === 'ship') {
+    sel = { kind: 'play', id, step: 'pos' };
+    if (!me().rear.length) return choosePos(0);
+    return renderGame();
+  }
+  if (h.targets && h.targets.length) { sel = { kind: 'play', id, step: 'target' }; return renderGame(); }
+  act({ type: 'play', handId: id });
+}
+
+function choosePos(pos) {
+  const h = G().hand.find((x) => x.id === sel.id);
+  sel.pos = pos;
+  if (h.targets && h.targets.length) { sel.step = 'target'; return renderGame(); }
+  act({ type: 'play', handId: h.id, pos });
+}
+
+function onRefClick(ref) {
+  const g = G();
+  const targets = targetSet();
+  if (sel && targets.has(ref)) {
+    if (sel.kind === 'unit') return act({ type: 'attack', uid: sel.uid, target: ref });
+    if (sel.kind === 'play') return act({ type: 'play', handId: sel.id, target: ref, pos: sel.pos });
+  }
+  if (g.actions[ref]) {
+    sel = sel && sel.kind === 'unit' && sel.uid === ref ? null : { kind: 'unit', uid: ref };
+    return renderGame();
+  }
+  if (sel) { sel = null; renderGame(); }
+}
+
+function leaveGame() {
+  socket.emit('room:leave', {}, () => {});
+  store.session = null;
+  S = null; sel = null;
+  delete $('#result').dataset.hidden;
+  $('#result').classList.add('hidden');
+  showScreen('lobby');
+}
+
+socket.on('state', () => { if (G() && G().winner === null) delete $('#result').dataset.hidden; });
+
+// ───────── 규칙 페이지 ─────────
+$('#rules-body').innerHTML = `
+<h2>목표</h2><p>상대 기함의 내구도(25)를 0으로 만들면 승리합니다.</p>
+<h2>보드</h2>
+<p>보드는 <b>내 후방 – 전선 – 적 후방</b> 세 열입니다. 함선은 내 후방에 출격하고(기함 포함 최대 5칸, 함선 4척), 전선으로 이동할 수 있습니다(최대 5척).
+전선은 한쪽만 점령할 수 있으며, 상대 함선이 모두 격침될 때까지 들어갈 수 없습니다. 전선에서 후방으로 후퇴할 수는 없습니다.</p>
+<h2>연료</h2>
+<p>매 턴 최대 연료가 1 늘고(턴으로는 10까지) 가득 찹니다. 카드를 낼 때도, 함선이 <b>이동</b>하거나 <b>공격</b>할 때도 연료를 씁니다. 후공은 시작 손패 5장 + <b>추가보급</b>(이번 턴 연료 +1)을 받습니다.</p>
+<h2>함종</h2>
+<table><tr><th>함종</th><th>사거리</th><th>특징</th></tr>
+<tr><td>⛵ 구축함</td><td>1</td><td>같은 턴에 이동과 공격 모두 가능</td></tr>
+<tr><td>🚢 순양함</td><td>1</td><td>기준 함종</td></tr>
+<tr><td>🛳️ 전함</td><td>2</td><td>후방에서 적 후방(기함 포함)까지 공격</td></tr>
+<tr><td>✈️ 항공모함</td><td>2</td><td>공격할 때 반격을 받지 않지만, 공격받을 때 반격하지 못함. 엄호 무시</td></tr></table>
+<p>출격한 턴에는 행동할 수 없습니다(기습 제외). 구축함 외에는 같은 턴에 이동과 공격을 함께 할 수 없습니다.</p>
+<h2>전투</h2>
+<p>함선끼리 싸우면 서로 공격력만큼 피해를 줍니다. 기함은 반격하지 않습니다.</p>
+<table><tr><th>위치</th><th>사거리 1</th><th>사거리 2</th></tr>
+<tr><td>내 후방</td><td>전선의 적 함선</td><td>전선의 적 함선, 적 후방(기함 포함)</td></tr>
+<tr><td>전선</td><td>적 후방(기함 포함)</td><td>적 후방(기함 포함)</td></tr></table>
+<h2>키워드</h2>
+${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
+<h2>덱</h2>
+<p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장). 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
+<h2>조작</h2>
+<p>손패 카드 클릭 → (함선이면 초록 칸에서 위치 선택) → (대상이 있으면 빨간 대상 클릭).<br>
+초록 테두리 함선 클릭 → 빨간 목표 클릭으로 공격, 전선의 초록 칸 클릭으로 이동. 우클릭/Esc로 취소.</p>
+<h2>진영</h2>
+${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b>: ${f.desc}</p>`).join('')}
+`;
+
+showScreen('lobby');
