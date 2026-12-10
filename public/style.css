@@ -201,3 +201,33 @@ label input, label select { color: var(--text); font-size: 14px; }
   .unit { width: 74px; height: 104px; }
   .hand { flex-wrap: wrap; }
 }
+
+/* 카드 크게 보기 */
+#cardview { z-index: 45; }
+.cv-box { display: flex; gap: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 24px; max-width: min(760px, 94vw); max-height: 90vh; overflow-y: auto; }
+.cv-card { flex: none; width: 260px; }
+.card.big { min-height: 360px; padding: 14px; gap: 8px; cursor: default; }
+.card.big .cost { width: 44px; height: 44px; font-size: 22px; top: -12px; left: -12px; }
+.card.big .cname { font-size: 20px; padding-left: 28px; }
+.card.big .ctype { font-size: 12px; }
+.card.big .ckw { font-size: 14px; }
+.card.big .ctext { font-size: 15px; line-height: 1.5; }
+.card.big .cstats { font-size: 20px; }
+.card.big .cstats .acts { font-size: 13px; }
+.card.big .gp { font-size: 12px; top: 26px; }
+.cv-info { flex: 1; min-width: 0; text-align: left; }
+.cv-info h2 { margin: 0 0 10px; font-size: 20px; }
+.cv-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.cv-table th { text-align: left; color: var(--muted); font-weight: 400; padding: 4px 12px 4px 0; white-space: nowrap; vertical-align: top; }
+.cv-table td { padding: 4px 0; }
+.cv-text { margin: 12px 0; padding: 10px 12px; background: rgba(0,0,0,.3); border-radius: 8px; white-space: pre-line; line-height: 1.5; }
+.cv-kw { font-size: 13px; color: var(--muted); }
+.cv-kw p { margin: 4px 0; }
+.cv-kw b { color: var(--gold); }
+.cv-err { color: var(--red); font-size: 13px; }
+.cv-info .row { justify-content: flex-start; margin-top: 14px; }
+.cv-info .row button { padding: 10px 22px; font-size: 15px; }
+@media (max-width: 640px) {
+  .cv-box { flex-direction: column; align-items: center; padding: 16px; }
+  .cv-card { width: 220px; }
+}

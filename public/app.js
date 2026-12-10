@@ -70,7 +70,7 @@ function cardHTML(cardId, { extra = '', cls = '', attrs = '' } = {}) {
   const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}`
     : c.kind === 'tactic' ? '📜 명령' : c.kind === 'equip' ? `⚙ 장비 · ${equipLimit(c)}` : '🔒 대응';
   const stats = c.kind === 'ship'
-    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">이동 ${c.move} · 공격 ${c.atkCost}</span><span class="hp">♥ ${c.hp}</span></div>`
+    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">운용 ${c.op}</span><span class="hp">♥ ${c.hp}</span></div>`
     : c.kind === 'equip' ? `<div class="cstats"><span class="atk">⚔ +${c.atk}</span><span class="acts">장착 시</span><span class="hp">♥ +${c.hp}</span></div>` : '';
   const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
   return `<div class="card r-${c.rarity} ${cls}" style="--fc:${f ? f.color : '#666'}" data-card="${c.id}" ${attrs}>
@@ -361,7 +361,7 @@ function unitHTML(u, { mine, targets }) {
     <div class="uname">${esc(u.name)}</div>
     <div class="ukw">${u.kw.join(' ')}</div>
     ${u.equips.length ? `<div class="ueq" title="${esc(u.equips.map((id) => CARDS[id].name).join(', '))}">${u.equips.map(() => '⚙').join('')}</div>` : ''}
-    <div class="ucost">${state || `이동 ${u.move} · 공격 ${u.atkCost}`}</div>
+    <div class="ucost">${state || `운용 ${u.op}`}</div>
     <div class="atk ${u.atk > c.atk ? 'buffed' : ''}">${u.atk}</div>
     <div class="hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</div>
   </div>`;
@@ -462,6 +462,7 @@ function renderGame(prevGame) {
 
   renderResult();
   tickTimer();
+  if (cardView) renderCardView();
 }
 
 function anyActionLeft() {
@@ -511,6 +512,15 @@ $('#screen-game').addEventListener('click', (e) => {
     else { delete $('#result').dataset.hidden; renderResult(); }
     return;
   }
+  const handEl = t.closest('[data-hand]');
+  const refEl = t.closest('[data-ref]');
+  if (!myTurn() || !sel) {
+    // 아무것도 고르지 않은 상태: 손패는 크게 보기, 행동할 수 없는 함선도 크게 보기
+    if (handEl) return openCardView({ handId: handEl.dataset.hand });
+    if (refEl && refEl.dataset.card && !(myTurn() && g.actions[refEl.dataset.ref] && unitReady(refEl.dataset.ref))) {
+      return openCardView({ uid: refEl.dataset.ref });
+    }
+  }
   if (!myTurn()) return;
 
   const gap = t.closest('.gap');
@@ -520,10 +530,7 @@ $('#screen-game').addEventListener('click', (e) => {
     if (sel && sel.kind === 'unit') return act({ type: 'move', uid: sel.uid, pos });
   }
 
-  const handEl = t.closest('[data-hand]');
   if (handEl) return onHandClick(handEl.dataset.hand);
-
-  const refEl = t.closest('[data-ref]');
   if (refEl) return onRefClick(refEl.dataset.ref);
 
   // 전선 빈 칸 클릭으로 이동 (전선이 비었을 때)
@@ -532,7 +539,87 @@ $('#screen-game').addEventListener('click', (e) => {
   }
   if (sel) { sel = null; renderGame(); }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sel) { sel = null; renderGame(); } });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (cardView) return closeCardView();
+  if (sel) { sel = null; renderGame(); }
+});
+
+function unitReady(uid) {
+  const a = G().actions[uid];
+  return !!(a && (a.canMove || a.targets.length));
+}
+
+// ───────── 카드 크게 보기 ─────────
+let cardView = null; // { handId } 또는 { uid }
+function openCardView(v) { cardView = v; renderCardView(); }
+function closeCardView() { cardView = null; $('#cardview').classList.add('hidden'); }
+
+function cardDetailHTML(c, unit) {
+  const rows = [];
+  const row = (k, v) => rows.push(`<tr><th>${k}</th><td>${v}</td></tr>`);
+  const f = FACTIONS[c.faction];
+  row('종류', c.kind === 'ship' ? `함선 · ${TYPES[c.type].name}` : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? '장비' : '대응');
+  if (f) row('진영', `${f.name} (${f.tier === 'main' ? '메인' : '서브'})`);
+  row('희귀도', c.rarity + (c.gp ? ` · 제네시스 ${c.gp}점` : ''));
+  row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${c.cost}`);
+  if (c.kind === 'ship') {
+    row('공격력 / 체력', unit ? `<b>${unit.atk}</b> / <b>${unit.hp}</b> <span class="muted">(카드 ${c.atk} / ${c.hp}, 최대 체력 ${unit.maxHp})</span>` : `${c.atk} / ${c.hp}`);
+    row('운용 코스트', `연료 ${unit ? unit.op : c.op} <span class="muted">(이동·공격 각각)</span>`);
+    const t = TYPES[c.type];
+    row('사거리', `${t.range}${c.type === 'DD' ? ' · 같은 턴에 이동과 공격 모두 가능' : ''}${c.type === 'CV' ? ' · 반격을 받지도 주지도 않음, 엄호 무시' : ''}`);
+  }
+  if (c.kind === 'equip') {
+    row('장착 시', `공격력 +${c.atk} / 체력 +${c.hp}${c.kw.length ? ` · ${c.kw.join(', ')} 부여` : ''}`);
+    row('장착 가능', `${equipLimit(c)} · 진영 무관, 내 함선 한 척에 1개`);
+  }
+  if (unit) {
+    if (unit.equips.length) row('장비', unit.equips.map((id) => `⚙ ${esc(CARDS[id].name)}${CARDS[id].text ? ` <span class="muted">— ${esc(CARDS[id].text)}</span>` : ''}`).join('<br>'));
+    const st = [];
+    if (unit.summoned && !unit.kw.includes('기습')) st.push('이번 턴에 출격 (행동 불가)');
+    if (unit.moved) st.push('이동함');
+    if (unit.attacked) st.push('공격함');
+    row('상태', st.join(', ') || '대기');
+  }
+  const kws = new Set([...(c.kw || []), ...((unit && unit.kw) || [])]);
+  const kwRows = [...kws].map((k) => `<p><b>${k}</b>: ${KEYWORDS[k]}</p>`).join('');
+  return `<table class="cv-table">${rows.join('')}</table>
+    ${c.text ? `<div class="cv-text">${esc(c.text)}</div>` : ''}${kwRows ? `<div class="cv-kw">${kwRows}</div>` : ''}`;
+}
+
+function renderCardView() {
+  const g = G();
+  if (!cardView || !g) return closeCardView();
+  const h = cardView.handId && g.hand.find((x) => x.id === cardView.handId);
+  const unit = cardView.uid && findUnitView(cardView.uid);
+  if (!h && !unit) return closeCardView();
+  const cardId = h ? h.cardId : unit.cardId;
+  const c = CARDS[cardId];
+  const canUse = h && myTurn() && h.playable;
+  const owner = unit ? (unit.owner === g.you ? '아군 함선' : '적 함선') : '손패';
+  $('#cardview').innerHTML = `<div class="cv-box">
+    <div class="cv-card">${cardHTML(cardId, { cls: 'big' })}</div>
+    <div class="cv-info">
+      <h2>${esc(c.name)} <span class="small">${owner}</span></h2>
+      ${cardDetailHTML(c, unit)}
+      ${h && !canUse ? `<p class="cv-err">${esc(myTurn() ? h.err || '' : '상대의 턴입니다.')}</p>` : ''}
+      <div class="row">
+        ${h ? `<button class="primary" id="cv-use" ${canUse ? '' : 'disabled'}>사용하기</button>` : ''}
+        <button id="cv-close">닫기</button>
+      </div>
+    </div></div>`;
+  $('#cardview').classList.remove('hidden');
+}
+
+$('#cardview').addEventListener('click', (e) => {
+  e.stopPropagation(); // 게임 화면의 클릭 처리로 넘어가지 않게
+  if (e.target.closest('#cv-use')) {
+    const id = cardView.handId;
+    closeCardView();
+    return onHandClick(id);
+  }
+  if (e.target.closest('#cv-close') || !e.target.closest('.cv-box')) closeCardView();
+});
 $('#screen-game').addEventListener('contextmenu', (e) => { if (sel) { e.preventDefault(); sel = null; renderGame(); } });
 
 function onHandClick(id) {
@@ -572,6 +659,7 @@ function onRefClick(ref) {
 }
 
 function leaveGame() {
+  closeCardView();
   socket.emit('room:leave', {}, () => {});
   store.session = null;
   S = null; sel = null;
@@ -589,7 +677,7 @@ $('#rules-body').innerHTML = `
 <p>보드는 <b>내 후방 – 전선 – 적 후방</b> 세 열입니다. 함선은 내 후방에 출격하고(기함 포함 최대 5칸, 함선 4척), 전선으로 이동할 수 있습니다(최대 5척).
 전선은 한쪽만 점령할 수 있으며, 상대 함선이 모두 격침될 때까지 들어갈 수 없습니다. 전선에서 후방으로 후퇴할 수는 없습니다.</p>
 <h2>연료</h2>
-<p>매 턴 최대 연료가 1 늘고(턴으로는 10까지) 가득 찹니다. 카드를 낼 때도, 함선이 <b>이동</b>하거나 <b>공격</b>할 때도 연료를 씁니다. 후공은 시작 손패 5장 + <b>추가보급</b>(이번 턴 연료 +1)을 받습니다.</p>
+<p>매 턴 최대 연료가 1 늘고(턴으로는 10까지) 가득 찹니다. 카드를 낼 때도 연료를 쓰고, 함선이 <b>이동</b>하거나 <b>공격</b>할 때도 그 함선의 <b>운용 코스트</b>만큼 연료를 씁니다(이동과 공격 비용이 같음). 후공은 시작 손패 5장 + <b>추가보급</b>(이번 턴 연료 +1)을 받습니다.</p>
 <h2>함종</h2>
 <table><tr><th>함종</th><th>사거리</th><th>특징</th></tr>
 <tr><td>⛵ 구축함</td><td>1</td><td>같은 턴에 이동과 공격 모두 가능</td></tr>
@@ -606,14 +694,14 @@ $('#rules-body').innerHTML = `
 <p>후방에는 기함이 한 칸을 차지합니다. 함선을 출격할 때 기함의 왼쪽이든 오른쪽이든 원하는 칸에 놓을 수 있고, 기함도 그만큼 밀립니다. 엄호는 기함을 포함한 양옆을 지킵니다.</p>
 <h2>장비</h2>
 <p>장비 카드는 내 함선 한 척에 장착합니다. 장비의 공격력·체력이 그 함선에 더해지고, 장비에 적힌 키워드(방공, 기습 등)와 효과도 그 함선이 갖게 됩니다.
-장비마다 장착할 수 있는 함종이 정해져 있고(공용 장비는 모든 함종), 어느 진영 함선에든 장착할 수 있습니다. 함선 한 척에 최대 2개까지 장착하며, 함선이 손으로 돌아가거나 격침되면 장비도 사라집니다.</p>
+장비마다 장착할 수 있는 함종이 정해져 있고(공용 장비는 모든 함종), 어느 진영 함선에든 장착할 수 있습니다. 함선 한 척에 장비는 1개만 장착할 수 있으며, 함선이 손으로 돌아가거나 격침되면 장비도 사라집니다.</p>
 <h2>키워드</h2>
 ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 <h2>덱</h2>
 <p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장).
 메인 진영으로는 <b>메인 진영</b>(이글 유니언, 로열 네이비, 사쿠라 엠파이어, 메탈 블러드)만 고를 수 있고, 동맹 진영은 메인·서브 아무거나 고를 수 있습니다. 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
 <h2>조작</h2>
-<p>손패 카드 클릭 → (함선이면 초록 칸에서 위치 선택) → (대상이 있으면 빨간 대상 클릭).<br>
+<p>카드나 함선을 누르면 크게 보면서 자세한 정보를 볼 수 있습니다. 손패 카드는 큰 창에서 <b>사용하기</b> → (함선이면 초록 칸에서 위치 선택) → (대상이 있으면 빨간 대상 클릭).<br>
 초록 테두리 함선 클릭 → 빨간 목표 클릭으로 공격, 전선의 초록 칸 클릭으로 이동. 우클릭/Esc로 취소.</p>
 <h2>진영</h2>
 ${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b> <span class="small">${f.tier === 'main' ? '메인' : '서브'}</span>: ${f.desc}</p>`).join('')}

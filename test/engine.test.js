@@ -116,18 +116,16 @@ console.log('✓ 기함 좌우 배치');
   g.apply(0, { type: 'play', handId: torp.id, target: dd.uid });
   assert.strictEqual(dd.atk, 3); assert.strictEqual(dd.hp, 4); assert.ok(dd.kw.includes('기습'));
   assert.ok(!g.canAttack(0, dd) || g.canAttack(0, dd) === '연료가 부족합니다.', '기습 부여로 출격 턴에도 행동 가능');
-  // 부여 효과: 수리 도구(턴 종료 시 1 회복)
-  g.apply(0, { type: 'play', handId: give('eq_rn_toolbox').id, target: dd.uid });
-  dd.hp -= 3;
-  const before = dd.hp;
+  // 장비는 한 척에 1개: 어뢰를 낀 구축함에는 더 못 낌
+  assert.ok(!g.cardTargets(0, CARDS.eq_rn_toolbox).includes(dd.uid), '장비 1칸');
+  // 부여 효과: 수리 도구(턴 종료 시 1 회복)를 순양함에 장착 (공용 장비)
+  g.apply(0, { type: 'play', handId: give('eq_rn_toolbox').id, target: cl.uid });
+  cl.hp -= 2;
+  const before = cl.hp;
   g.apply(0, { type: 'end' });
-  assert.strictEqual(dd.hp, before + 1, '장비 부여 효과');
-  // 장비 2개면 더 못 낌
-  g.current = 0; pl.fuel = 10;
-  assert.ok(!g.cardTargets(0, CARDS.eq_eu_bofors).includes(dd.uid), '최대 2개');
-  assert.ok(g.cardTargets(0, CARDS.eq_eu_bofors).includes(cl.uid), '공용 장비');
+  assert.strictEqual(cl.hp, before + 1, '장비 부여 효과');
 }
-console.log('✓ 장비 (함종 제한, 스탯/키워드/효과 부여, 최대 2개)');
+console.log('✓ 장비 (함종 제한, 스탯/키워드/효과 부여, 한 척에 1개)');
 
 // 4) 무작위 대전 퍼징
 function legalActions(g) {

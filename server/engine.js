@@ -11,7 +11,7 @@ const RULES = {
   FUEL_HARD_CAP: 20, // 카드 효과 포함 절대 한계
   LOW_HP: 12,
   SECRET_MAX: 5,
-  EQUIP_MAX: 2, // 함선 한 척에 장착할 수 있는 장비 수
+  EQUIP_MAX: 1, // 함선 한 척에 장착할 수 있는 장비 수
   START_HAND: [4, 5],
   LOG_MAX: 80,
 };
@@ -141,7 +141,7 @@ class Game {
     const c = CARDS[cardId];
     return {
       uid: `u${this.seq++}`, cardId, owner, name: c.name, type: c.type,
-      atk: c.atk, hp: c.hp, maxHp: c.hp, move: c.move, atkCost: c.atkCost,
+      atk: c.atk, hp: c.hp, maxHp: c.hp, op: c.op, // op: 운용 코스트 (이동·공격 공통)
       kw: [...c.kw], equips: [], summoned: true, moved: false, attacked: false,
     };
   }
@@ -396,7 +396,7 @@ class Game {
     if (u.attacked && u.type !== 'DD') return '공격한 함선은 이동할 수 없습니다 (구축함 제외).';
     if (this.front.owner === 1 - p) return '적이 전선을 점령하고 있습니다.';
     if (this.front.units.length >= RULES.FRONT_MAX) return '전선이 가득 찼습니다.';
-    if (this.players[p].fuel < u.move) return '연료가 부족합니다.';
+    if (this.players[p].fuel < u.op) return '연료가 부족합니다.';
     return null;
   }
 
@@ -434,7 +434,7 @@ class Game {
     if (u.summoned && !u.kw.includes('기습')) return '출격한 턴에는 공격할 수 없습니다.';
     if (u.moved && u.type !== 'DD') return '이동한 함선은 공격할 수 없습니다 (구축함 제외).';
     if (u.atk <= 0) return '공격력이 0입니다.';
-    if (this.players[p].fuel < u.atkCost) return '연료가 부족합니다.';
+    if (this.players[p].fuel < u.op) return '연료가 부족합니다.';
     return null;
   }
 
@@ -539,7 +539,7 @@ class Game {
     const why = this.canMove(p, u);
     if (why) fail(why);
     const pl = this.players[p];
-    pl.fuel -= u.move;
+    pl.fuel -= u.op;
     this.removeUnit(u);
     const at = Number.isInteger(pos) ? Math.max(0, Math.min(pos, this.front.units.length)) : this.front.units.length;
     this.front.units.splice(at, 0, u);
@@ -558,7 +558,7 @@ class Game {
     if (!this.attackTargets(p, u).includes(target)) fail('공격할 수 없는 목표입니다.');
     const t = this.parseRef(target);
     const pl = this.players[p];
-    pl.fuel -= u.atkCost;
+    pl.fuel -= u.op;
     u.attacked = true;
     this.addLog(`${u.name} → ${this.label(t)} 공격!`);
 
@@ -582,7 +582,7 @@ class Game {
   view(p) {
     const unitView = (u) => ({
       uid: u.uid, cardId: u.cardId, owner: u.owner, name: u.name, type: u.type,
-      atk: u.atk, hp: u.hp, maxHp: u.maxHp, move: u.move, atkCost: u.atkCost,
+      atk: u.atk, hp: u.hp, maxHp: u.maxHp, op: u.op,
       kw: u.kw, equips: u.equips, summoned: u.summoned, moved: u.moved, attacked: u.attacked,
     });
     const myTurn = this.current === p && this.winner === null;

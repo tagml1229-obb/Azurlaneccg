@@ -46,8 +46,8 @@
     const cards = {};
     let total = 0, allyN = 0, points = 0;
     const pool = (f) => COLLECTIBLE.map((id) => CARDS[id]).filter((c) => c.faction === f).sort((a, b) => a.cost - b.cost);
-    // 스타터 덱은 함선 위주: 장비 최대 8장, 명령·대응 최대 10장 (마지막에 모자라면 제한 해제)
-    const kindCap = { equip: 8, tactic: 10, counter: 10 };
+    // 스타터 덱은 함선 위주: 장비 최대 4장, 명령·대응 최대 10장 (마지막에 모자라면 제한 해제)
+    const kindCap = { equip: 4, tactic: 10, counter: 10 };
     const kindN = {};
     let capped = true;
     const tryAdd = (c, cap) => {
