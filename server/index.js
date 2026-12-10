@@ -5,7 +5,11 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const { Game, RuleError } = require('./engine');
-const { validateDeck, MODES } = require('../shared/deck');
+const { validateDeck, buildStarterDeck, MODES } = require('../shared/deck');
+const { FACTIONS } = require('../shared/cards');
+const { chooseAction } = require('./ai');
+
+const BOT_DELAY_MS = 900;
 
 const PORT = Number(process.env.PORT) || 3000;
 const TURN_MS = Number(process.env.TURN_SECONDS || 90) * 1000;
@@ -53,6 +57,7 @@ class Room {
 
   start() {
     this.rematch.clear();
+    for (const s of this.seats) if (s.bot) Object.assign(s, makeBot());
     this.game = new Game({ decks: this.seats.map((s) => s.deckList), names: this.seats.map((s) => s.name) });
     this.turnKey = null;
     this.sync();
@@ -62,7 +67,7 @@ class Room {
     clearTimeout(this.timer);
     this.timer = null;
     this.deadline = null;
-    if (!this.game || this.game.winner !== null) return;
+    if (!this.game || this.game.winner !== null || this.practice) return;
     this.deadline = Date.now() + TURN_MS;
     this.timer = setTimeout(() => {
       if (!this.game || this.game.winner !== null) return;
@@ -90,15 +95,48 @@ class Room {
         serverNow: Date.now(),
       });
     });
+    this.runBot();
+  }
+
+  // AI 차례면 잠깐 쉬었다가 한 수씩 둔다 (사람이 볼 수 있게)
+  runBot() {
+    if (this.botTimer || !this.game || this.game.winner !== null) return;
+    const p = this.game.current;
+    if (!this.seats[p] || !this.seats[p].bot) return;
+    this.botTimer = setTimeout(() => {
+      this.botTimer = null;
+      if (!rooms.has(this.code) || !this.game || this.game.winner !== null || this.game.current !== p) return;
+      try {
+        this.game.apply(p, chooseAction(this.game, p));
+      } catch (err) {
+        console.error('AI 오류:', err);
+        this.game.apply(p, { type: 'end' });
+      }
+      this.sync();
+    }, BOT_DELAY_MS);
   }
 
   destroy() {
     clearTimeout(this.timer);
+    clearTimeout(this.botTimer);
     this.seats.forEach((s) => clearTimeout(s.dropTimer));
     rooms.delete(this.code);
     if (quickRoom === this.code) quickRoom = null;
   }
 }
+
+function makeBot() {
+  const fs = Object.keys(FACTIONS);
+  const main = fs[crypto.randomInt(fs.length)];
+  let ally;
+  do ally = fs[crypto.randomInt(fs.length)]; while (ally === main);
+  return {
+    name: `AI · ${FACTIONS[main].name}`, bot: true, token: null, socketId: null, connected: true, dropTimer: null,
+    deckList: validateDeck(buildStarterDeck(main, ally), 'unlimited').list,
+  };
+}
+
+const humansGone = (room) => room.seats.every((s) => s.bot || !s.connected);
 
 function addSeat(room, socket, name, deckList) {
   const token = crypto.randomBytes(16).toString('hex');
@@ -126,7 +164,7 @@ function leaveCurrent(socket) {
   room.seats[i].socketId = null;
   room.seats[i].connected = false;
   room.sync();
-  if (room.seats.every((s) => !s.connected)) room.destroy();
+  if (humansGone(room)) room.destroy();
 }
 
 io.on('connection', (socket) => {
@@ -176,6 +214,18 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('room:practice', ({ name, deck } = {}, cb = () => {}) => {
+    const d = checkDeck(deck, 'unlimited');
+    if (d.error) return cb({ error: d.error });
+    leaveCurrent(socket);
+    const room = new Room('unlimited', false);
+    room.practice = true;
+    const seat = addSeat(room, socket, name, d.list);
+    room.seats.push(makeBot());
+    cb({ ok: true, code: room.code, ...seat });
+    room.start();
+  });
+
   socket.on('room:rejoin', ({ code, token } = {}, cb = () => {}) => {
     const room = rooms.get(code);
     const i = room ? room.seats.findIndex((s) => s.token === token) : -1;
@@ -215,6 +265,7 @@ io.on('connection', (socket) => {
     if (i < 0) return cb({ error: '플레이어가 아닙니다.' });
     if (room.seats.some((s) => !s.connected)) return cb({ error: '상대가 나갔습니다.' });
     room.rematch.add(i);
+    room.seats.forEach((s, k) => s.bot && room.rematch.add(k));
     cb({ ok: true });
     if (room.rematch.size === 2) room.start(); else room.sync();
   });
@@ -236,7 +287,7 @@ io.on('connection', (socket) => {
         room.game.apply(i, { type: 'concede' });
         room.sync();
       }
-      if (room.seats.every((s) => !s.connected)) room.destroy();
+      if (humansGone(room)) room.destroy();
     }, RECONNECT_MS);
   });
 });

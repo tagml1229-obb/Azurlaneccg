@@ -147,6 +147,7 @@ function lobbyPayload() {
   const d = currentDeck();
   return { name: store.name || '지휘관', deck: { main: d.main, ally: d.ally, cards: d.cards } };
 }
+$('#btn-practice').addEventListener('click', () => socket.emit('room:practice', lobbyPayload(), enterRoom));
 $('#btn-quick').addEventListener('click', () => socket.emit('room:quick', lobbyPayload(), enterRoom));
 $('#btn-create').addEventListener('click', () => socket.emit('room:create', { ...lobbyPayload(), mode: $('#in-mode').value }, enterRoom));
 $('#btn-join').addEventListener('click', () => socket.emit('room:join', { ...lobbyPayload(), code: $('#in-code').value }, enterRoom));
