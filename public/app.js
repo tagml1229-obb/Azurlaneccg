@@ -85,27 +85,6 @@ function cardHTML(cardId, { extra = '', cls = '', attrs = '', cost } = {}) {
   </div>`;
 }
 
-function preview(cardId, unit) {
-  const c = CARDS[cardId];
-  if (!c) return;
-  const kws = new Set([...(c.kw || []), ...((unit && unit.kw) || [])]);
-  let extra = '';
-  if (unit) {
-    extra = `<div class="small">현재 ⚔ ${unit.atk} / ♥ ${unit.hp} (최대 ${unit.maxHp})${unit.kw.length ? ' · ' + unit.kw.join(', ') : ''}</div>`;
-  }
-  const equipHelp = unit && unit.equips.length
-    ? `<div class="kwhelp"><b>장착 장비</b>${unit.equips.map((id) => `<br>⚙ ${esc(CARDS[id].name)} (+${CARDS[id].atk}/+${CARDS[id].hp}${CARDS[id].kw.length ? ', ' + CARDS[id].kw.join(', ') : ''})${CARDS[id].text ? ' — ' + esc(CARDS[id].text) : ''}`).join('')}</div>` : '';
-  const typeHelp = c.kind === 'ship' ? `<div class="kwhelp"><b>${TYPES[c.type].name}</b>: 사거리 ${TYPES[c.type].range}${c.type === 'DD' ? ', 같은 턴에 이동·공격 가능' : ''}${c.type === 'CV' ? ', 반격을 받지도 주지도 않음' : ''}</div>` : '';
-  $('#preview').innerHTML = cardHTML(cardId, { extra }) + typeHelp + equipHelp +
-    [...kws].map((k) => `<div class="kwhelp"><b>${k}</b>: ${KEYWORDS[k]}</div>`).join('');
-}
-document.addEventListener('mouseover', (e) => {
-  const el = e.target.closest('[data-card]');
-  if (!el || !$('#screen-game').classList.contains('active')) return;
-  const u = el.dataset.ref && findUnitView(el.dataset.ref);
-  preview(el.dataset.card, u);
-});
-
 // ───────── 소켓 ─────────
 const socket = io();
 let S = null; // 서버에서 받은 최신 상태 { room, game, deadline, serverNow }
@@ -130,7 +109,15 @@ socket.on('state', (st) => {
   if (st.game) {
     if (!prev || !prev.game || prev.game.turnNumber !== st.game.turnNumber) sel = null;
     if (!$('#screen-game').classList.contains('active')) showScreen('game');
-    renderGame(prev && prev.game);
+    // 새 게임(첫 접속·재접속·재대결)이면 지난 연출 없이 바로 그린다
+    const evs = st.game.events || [];
+    const maxId = evs.length ? evs[evs.length - 1].id : 0;
+    const fresh = !prev || !prev.game || maxId < lastEv;
+    if (fresh) {
+      lastEv = maxId;
+      ['#lane-opp', '#lane-front', '#lane-me', '#hand'].forEach((q) => { $(q).innerHTML = ''; });
+    }
+    renderGame(fresh ? null : prev.game);
   } else {
     renderWaiting();
   }
@@ -360,11 +347,11 @@ function unitHTML(u, { mine, targets }) {
   ].join(' ');
   const state = u.stunned ? '💫 행동 불능' : u.summoned && !u.kw.includes('기습') ? '출격 대기'
     : u.maxAttacks > 1 && u.attacks > 0 && u.attacks < u.maxAttacks ? `공격 ${u.attacks}/${u.maxAttacks}` : '';
-  return `<div class="${cls}" data-ref="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color}">
+  return `<div class="${cls}" data-ref="${u.uid}" data-flip="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color}">
     <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
     <div class="uname">${esc(u.name)}</div>
     <div class="ukw">${u.kw.join(' ')}</div>
-    ${u.equips.length ? `<div class="ueq" title="${esc(u.equips.map((id) => CARDS[id].name).join(', '))}">${u.equips.map(() => '⚙').join('')}</div>` : ''}
+    ${u.equips.length ? `<div class="ueq">${u.equips.map(() => '⚙').join('')}</div>` : ''}
     <div class="ucost">${state || `운용 ${u.op}`}</div>
     <div class="atk ${u.atk > c.atk ? 'buffed' : ''}">${u.atk}</div>
     <div class="hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</div>
@@ -374,28 +361,215 @@ function unitHTML(u, { mine, targets }) {
 function flagHTML(pIdx, targets) {
   const p = G().players[pIdx];
   const low = p.hp <= G().rules.LOW_HP;
-  return `<div class="flag ${targets.has('f' + pIdx) ? 'targetable' : ''}" data-ref="f${pIdx}">
+  return `<div class="flag ${targets.has('f' + pIdx) ? 'targetable' : ''}" data-ref="f${pIdx}" data-flip="f${pIdx}">
     <div class="ficon">🚩</div><div class="fhp ${low ? 'low' : ''}">${p.hp}</div><div class="flabel">기함</div></div>`;
 }
 
+// 줄 하나의 내용물: [{ key, html }]. 같은 key의 요소는 다시 만들지 않고 재사용한다 (그래야 움직임이 이어진다).
 // flag: 기함 주인(후방 줄일 때). 기함은 flagPos 칸에 들어가고, 칸 번호(data-pos)는 기함을 포함해 센다.
-function laneHTML(units, { mine, gaps, targets, flag }) {
+function laneItems(label, units, { mine, gaps, targets, flag, pending }) {
   const items = [...units];
   if (flag !== undefined) items.splice(G().players[flag].flagPos, 0, 'F');
-  const parts = [];
+  if (pending) items.splice(pending.pos, 0, 'P');
+  const out = [{ key: 'label', html: `<div class="lane-label">${label}</div>` }];
   items.forEach((u, i) => {
-    if (gaps) parts.push(`<div class="gap" data-pos="${i}"></div>`);
-    parts.push(u === 'F' ? flagHTML(flag, targets) : unitHTML(u, { mine, targets }));
+    if (gaps) out.push({ key: `gap${i}`, html: `<div class="gap" data-pos="${i}"></div>` });
+    if (u === 'F') out.push({ key: 'flag', html: flagHTML(flag, targets) });
+    else if (u === 'P') {
+      const c = CARDS[pending.cardId];
+      out.push({ key: 'pending', html: `<div class="unit pending" id="pending" data-card="${c.id}" style="--fc:${FACTIONS[c.faction].color}">
+        <div class="utype">${TYPES[c.type].icon} ${TYPES[c.type].name}</div><div class="uname">${esc(c.name)}</div>
+        <div class="ucost">대상 선택</div><div class="atk">${c.atk}</div><div class="hp">${c.hp}</div></div>` });
+    } else out.push({ key: u.uid, html: unitHTML(u, { mine, targets }) });
   });
-  if (gaps) parts.push(`<div class="gap" data-pos="${items.length}"></div>`);
-  return parts.join('');
+  if (gaps) out.push({ key: `gap${items.length}`, html: `<div class="gap" data-pos="${items.length}"></div>` });
+  return out;
 }
 
+const tpl = document.createElement('template');
+function nodeFrom(html) { tpl.innerHTML = html.trim(); return tpl.content.firstElementChild; }
+function syncChildren(el, items) {
+  const old = new Map();
+  for (const c of el.children) if (c.dataset.k) old.set(c.dataset.k, c);
+  items.forEach((it, i) => {
+    let node = old.get(it.key);
+    if (node && node.__html !== it.html) {
+      const fresh = nodeFrom(it.html);
+      for (const a of [...node.attributes]) if (a.name !== 'data-k') node.removeAttribute(a.name);
+      for (const a of fresh.attributes) node.setAttribute(a.name, a.value);
+      node.innerHTML = fresh.innerHTML;
+      node.__html = it.html;
+    }
+    if (!node) { node = nodeFrom(it.html); node.dataset.k = it.key; node.__html = it.html; }
+    old.delete(it.key);
+    if (el.children[i] !== node) el.insertBefore(node, el.children[i] || null);
+  });
+  for (const n of old.values()) n.remove();
+}
+
+// ───────── 움직임 (FLIP) ─────────
+// 그리기 전 위치를 기억해 두었다가, 새 위치로 옮겨진 요소를 원래 자리에서 미끄러지듯 옮긴다.
+function snapshot() {
+  const m = new Map();
+  document.querySelectorAll('#screen-game [data-flip]').forEach((el) => {
+    m.set(el.dataset.flip, { rect: el.getBoundingClientRect(), el, clone: el.cloneNode(true) });
+  });
+  return m;
+}
+const ghosts = new Map(); // 사라진 함선의 잔상 (격침 연출용)
+function applyFlip(snap, hitAt) {
+  const seen = new Set();
+  document.querySelectorAll('#screen-game [data-flip]').forEach((el) => {
+    const k = el.dataset.flip;
+    seen.add(k);
+    const o = snap.get(k);
+    if (!o) {
+      if (!snap.size) return; // 첫 화면은 그냥 보여 준다
+      const fromDeck = k.startsWith('h');
+      el.animate(fromDeck
+        ? [{ transform: 'translate(160px, 40px) rotate(8deg)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+        : [{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: .7 }, { transform: 'none' }],
+      { duration: fromDeck ? 380 : 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const dx = o.rect.left - r.left, dy = o.rect.top - r.top;
+    if (Math.abs(dx) + Math.abs(dy) > 1) {
+      el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  });
+  for (const [k, o] of snap) {
+    if (seen.has(k) || k.startsWith('h') || !o.el.classList.contains('unit')) continue;
+    const gh = o.clone;
+    gh.classList.add('ghost');
+    Object.assign(gh.style, { position: 'fixed', left: `${o.rect.left}px`, top: `${o.rect.top}px`, width: `${o.rect.width}px`, height: `${o.rect.height}px`, margin: 0 });
+    document.body.appendChild(gh);
+    ghosts.set(k, gh);
+    const delay = (hitAt.get(k) ?? -150) + 250;
+    gh.animate([
+      { opacity: 1, transform: 'none', filter: 'none' },
+      { opacity: 1, transform: 'scale(1.05)', filter: 'brightness(2) saturate(0)', offset: .25 },
+      { opacity: 0, transform: 'scale(.6) rotate(-8deg) translateY(20px)', filter: 'brightness(.5) saturate(0)' },
+    ], { duration: 650, delay, easing: 'ease-in', fill: 'both' }).finished.then(() => { gh.remove(); ghosts.delete(k); }, () => { gh.remove(); ghosts.delete(k); });
+  }
+}
+
+function elOf(ref) { return ghosts.get(ref) || document.querySelector(`#screen-game [data-flip="${ref}"]`); }
+function rectOf(ref, snap) {
+  const el = elOf(ref);
+  if (el && el.isConnected) return el.getBoundingClientRect();
+  return snap.get(ref)?.rect || null;
+}
+
+// ───────── 사건 연출 ─────────
+let lastEv = 0;
+function eventTimes(evs) {
+  // 각 사건이 몇 ms 뒤에 보일지 정하고, 함선별 마지막으로 맞은 시각을 기록한다 (격침 연출을 그 뒤로 미룸)
+  let t = 0;
+  const hitAt = new Map();
+  const plan = [];
+  for (const e of evs) {
+    if (e.type === 'play') { if (e.p !== G().you) { plan.push([e, t]); t += 650; } }
+    else if (e.type === 'secret') { plan.push([e, t]); t += 650; }
+    else if (e.type === 'attack') { plan.push([e, t]); t += 420; }
+    else if (e.type === 'damage' || e.type === 'heal' || e.type === 'shield') {
+      const at = Math.max(0, t - 120);
+      plan.push([e, at]);
+      if (e.type === 'damage') hitAt.set(e.ref, at);
+    } else plan.push([e, t]);
+  }
+  return { plan, hitAt };
+}
+function playEvents(plan, snap) {
+  for (const [e, t] of plan) {
+    setTimeout(() => {
+      if (!G()) return;
+      switch (e.type) {
+        case 'play': return showPlayed(e.cardId, e.kind === 'counter' ? '대응 카드를 깔았다' : e.kind === 'ship' ? '출격' : e.kind === 'equip' ? '장착' : '명령');
+        case 'secret': return showPlayed(e.cardId, '대응 발동!');
+        case 'attack': return lunge(e.from, e.to, snap);
+        case 'damage': return floatNum(e.ref, `-${e.n}`, 'dmg', snap);
+        case 'heal': return floatNum(e.ref, `+${e.n}`, 'heal', snap);
+        case 'shield': return floatNum(e.ref, '방벽!', 'shield', snap);
+        case 'turn': if (e.p === G().you && G().winner === null) banner('내 턴'); return;
+        default:
+      }
+    }, t);
+  }
+}
+
+function lunge(from, to, snap) {
+  const el = elOf(from);
+  const a = rectOf(from, snap), b = rectOf(to, snap);
+  if (!el || !a || !b) return;
+  const dx = (b.left + b.width / 2) - (a.left + a.width / 2);
+  const dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+  el.style.zIndex = 30;
+  el.animate([
+    { transform: 'none' },
+    { transform: `translate(${dx * -0.08}px, ${dy * -0.08}px) scale(1.06)`, offset: .3 },
+    { transform: `translate(${dx * 0.78}px, ${dy * 0.78}px) scale(1.1)`, offset: .62 },
+    { transform: 'none' },
+  ], { duration: 520, easing: 'ease-in-out' }).finished.then(() => { el.style.zIndex = ''; }, () => { el.style.zIndex = ''; });
+  setTimeout(() => {
+    const t = elOf(to);
+    if (t) t.animate([{ transform: 'none' }, { transform: 'translateX(-6px) rotate(-2deg)' }, { transform: 'translateX(6px) rotate(2deg)' }, { transform: 'none' }], { duration: 260 });
+  }, 300);
+}
+
+function floatNum(ref, text, cls, snap) {
+  const r = rectOf(ref, snap);
+  if (!r) return;
+  const d = document.createElement('div');
+  d.className = `floatnum ${cls}`;
+  d.textContent = text;
+  d.style.left = `${r.left + r.width / 2}px`;
+  d.style.top = `${r.top + r.height / 2}px`;
+  document.body.appendChild(d);
+  d.animate([
+    { transform: 'translate(-50%, -50%) scale(.4)', opacity: 0 },
+    { transform: 'translate(-50%, -60%) scale(1.25)', opacity: 1, offset: .2 },
+    { transform: 'translate(-50%, -140%) scale(1)', opacity: 0 },
+  ], { duration: 1000, easing: 'ease-out' }).finished.then(() => d.remove(), () => d.remove());
+}
+
+let playedTimer = null;
+function showPlayed(cardId, title) {
+  const el = $('#played');
+  el.innerHTML = `<div class="played-title">${esc(title)}</div>${cardId ? cardHTML(cardId, { cls: 'big' })
+    : '<div class="card big cardback"><div class="cb-mark">?</div><div>대응 카드</div></div>'}`;
+  el.classList.remove('hidden');
+  el.getAnimations().forEach((a) => a.cancel());
+  el.animate([
+    { transform: 'translate(0, -50%) translateY(-260px) scale(.3)', opacity: 0 },
+    { transform: 'translate(0, -50%) scale(1.06)', opacity: 1, offset: .55 },
+    { transform: 'translate(0, -50%) scale(1)', opacity: 1 },
+  ], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  clearTimeout(playedTimer);
+  playedTimer = setTimeout(() => {
+    el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translate(0, -50%) scale(.85)' }], { duration: 300, fill: 'forwards' })
+      .finished.then(() => { el.classList.add('hidden'); el.getAnimations().forEach((a) => a.cancel()); }, () => {}); // 취소됐다면 새 카드가 떠 있는 것이므로 그대로 둔다
+  }, 1900);
+}
+
+function banner(text) {
+  const d = document.createElement('div');
+  d.className = 'turn-banner';
+  d.textContent = text;
+  document.body.appendChild(d);
+  d.animate([
+    { opacity: 0, transform: 'translate(-50%, -50%) scale(.6)' },
+    { opacity: 1, transform: 'translate(-50%, -50%) scale(1.05)', offset: .2 },
+    { opacity: 1, transform: 'translate(-50%, -50%) scale(1)', offset: .75 },
+    { opacity: 0, transform: 'translate(-50%, -50%) scale(1.1)' },
+  ], { duration: 1400, easing: 'ease-out' }).finished.then(() => d.remove(), () => d.remove());
+}
+
+// ───────── 화면 그리기 ─────────
 function renderGame(prevGame) {
   const g = G();
   if (!g) return;
   const you = g.you;
-  const targets = targetSet();
   const m = me(), o = opp();
   const turn = myTurn();
   const mull = g.phase === 'mulligan';
@@ -403,11 +577,19 @@ function renderGame(prevGame) {
   // 상태가 사라진 선택 해제
   if (sel && sel.kind === 'unit' && !g.actions[sel.uid]) sel = null;
   if (sel && sel.kind === 'play' && !g.hand.some((h) => h.id === sel.id)) sel = null;
+  if (drag && drag.active && !sel) cancelDrag();
+  const targets = targetSet();
+
+  const snap = snapshot();
+  const newEvs = (g.events || []).filter((e) => e.id > lastEv);
+  if (g.events && g.events.length) lastEv = Math.max(lastEv, g.events[g.events.length - 1].id);
+  const { plan, hitAt } = eventTimes(prevGame ? newEvs : []);
 
   const oppConnected = S.room.seats[1 - you] && S.room.seats[1 - you].connected;
-  $('#opp-bar').className = 'pbar' + (g.current !== you && g.winner === null ? ' turn' : '');
+  $('#opp-bar').className = 'pbar' + (g.current !== you && g.winner === null && !mull ? ' turn' : '');
   $('#opp-bar').innerHTML = `<span class="pname">${esc(o.name)}</span>${fuelHTML(o)}
-    <span>✋ ${o.handCount}</span><span>📚 ${o.deckCount}</span>
+    <div class="opp-hand" title="상대 손패 ${o.handCount}장">${Array.from({ length: o.handCount }, () => '<i></i>').join('')}<span>${o.handCount}</span></div>
+    <span>📚 ${o.deckCount}</span>
     <div class="secrets">${o.secrets ? Array.from({ length: o.secrets }, () => '<span class="secret" title="숨겨진 대응 카드">? 대응</span>').join('') : ''}</div>
     ${oppConnected ? '' : '<span class="banner">상대 연결 끊김 — 60초 내 복귀하지 않으면 승리</span>'}
     <span class="spacer"></span>${g.current !== you && !mull ? '<span class="timer" id="timer"></span>' : ''}`;
@@ -415,28 +597,34 @@ function renderGame(prevGame) {
   $('#me-bar').className = 'pbar me' + (turn ? ' turn' : '');
   $('#me-bar').innerHTML = `<span class="pname">${esc(m.name)}</span>${fuelHTML(m)}
     <span>📚 ${m.deckCount}</span>
-    <div class="secrets">${m.secrets.map((id) => `<span class="secret" data-card="${id}" title="${esc(CARDS[id].text)}">${esc(CARDS[id].name)}</span>`).join('')}</div>
+    <div class="secrets">${m.secrets.map((id) => `<span class="secret" data-card="${id}">${esc(CARDS[id].name)}</span>`).join('')}</div>
     <span class="spacer"></span>${turn && !mull ? '<span class="timer" id="timer"></span>' : ''}
     <button class="btn-end ${turn && !anyActionLeft() ? 'go' : ''}" id="btn-end" ${turn ? '' : 'disabled'}>${turn ? '턴 종료' : '상대 턴'}</button>`;
 
   const placingShip = sel && sel.kind === 'play' && sel.step === 'pos';
   const movingUnit = sel && sel.kind === 'unit' && g.actions[sel.uid] && g.actions[sel.uid].canMove;
+  const pending = sel && sel.kind === 'play' && sel.step === 'target' && sel.pos !== undefined
+    ? { pos: sel.pos, cardId: g.hand.find((h) => h.id === sel.id).cardId } : null;
 
-  $('#lane-opp').innerHTML = `<div class="lane-label">적 후방</div>` + laneHTML(o.rear, { mine: false, targets, flag: 1 - you });
+  syncChildren($('#lane-opp'), laneItems('적 후방', o.rear, { mine: false, targets, flag: 1 - you }));
   const fr = g.front;
   const frontOwner = fr.owner === null ? '비어 있음' : fr.owner === you ? '아군 점령' : '적 점령';
   $('#lane-front').className = 'lane front' + (fr.owner === you ? ' own-me' : fr.owner === null ? '' : ' own-opp') + (movingUnit ? ' droppable' : '');
-  $('#lane-front').innerHTML = `<div class="lane-label">전선<br><span class="small">${frontOwner}</span></div>` +
-    laneHTML(fr.units, { mine: fr.owner === you, targets, gaps: movingUnit });
+  syncChildren($('#lane-front'), laneItems(`전선<br><span class="small">${frontOwner}</span>`, fr.units, { mine: fr.owner === you, targets, gaps: movingUnit }));
   $('#lane-me').className = 'lane' + (placingShip ? ' droppable' : '');
-  $('#lane-me').innerHTML = `<div class="lane-label">아군 후방<br><span class="small">${m.rear.length}/${g.rules.REAR_MAX}</span></div>` +
-    laneHTML(m.rear, { mine: true, targets, flag: you, gaps: placingShip });
+  syncChildren($('#lane-me'), laneItems(`아군 후방<br><span class="small">${m.rear.length}/${g.rules.REAR_MAX}</span>`, m.rear,
+    { mine: true, targets, flag: you, gaps: placingShip, pending }));
 
-  $('#hand').innerHTML = g.hand.map((h) => cardHTML(h.cardId, {
-    cost: h.cost,
-    cls: [turn && h.playable ? 'playable' : 'unplayable', sel && sel.kind === 'play' && sel.id === h.id ? 'sel' : ''].join(' '),
-    attrs: `data-hand="${h.id}"`,
-  })).join('');
+  const hand = $('#hand');
+  hand.style.setProperty('--ov', `${Math.min(0, (7 - g.hand.length) * 14)}px`);
+  syncChildren(hand, g.hand.map((h) => ({
+    key: h.id,
+    html: cardHTML(h.cardId, {
+      cost: h.cost,
+      cls: [turn && h.playable ? 'playable' : 'unplayable', sel && sel.kind === 'play' && sel.id === h.id ? 'sel' : '', drag && drag.active && drag.id === h.id ? 'drag-src' : ''].join(' '),
+      attrs: `data-hand="${h.id}" data-flip="h${h.id}"`,
+    }),
+  })));
 
   // 로그
   const logEl = $('#log');
@@ -445,7 +633,8 @@ function renderGame(prevGame) {
 
   // 힌트
   let hint = '';
-  if (sel && sel.kind === 'play') hint = sel.step === 'pos' ? '함선을 놓을 위치(초록 칸)를 고르세요. (우클릭/Esc 취소)' : '대상을 고르세요. (우클릭/Esc 취소)';
+  if (pending) hint = '출격 효과의 대상을 클릭하세요. (우클릭/Esc 취소)';
+  else if (drag && drag.active) hint = drag.kind === 'unit' ? '빨간 목표에 놓으면 공격, 전선에 놓으면 이동' : drag.mode === 'place' ? '아군 후방의 원하는 칸에 놓으세요' : drag.mode === 'aim' ? '대상에 놓으세요' : '전장으로 끌어 놓으면 사용';
   else if (sel && sel.kind === 'unit') {
     const a = g.actions[sel.uid];
     hint = [a.targets.length ? '빨간 목표를 클릭해 공격' : a.atkErr ? `공격 불가: ${a.atkErr}` : '', a.canMove ? '전선의 초록 칸을 클릭해 이동' : a.moveErr ? `이동 불가: ${a.moveErr}` : ''].filter(Boolean).join(' · ');
@@ -453,23 +642,13 @@ function renderGame(prevGame) {
   $('#hint').textContent = hint;
   $('#hint').classList.toggle('hidden', !hint);
 
-  // 피해 깜빡임
-  if (prevGame) {
-    const prevHp = new Map();
-    [...prevGame.players[0].rear, ...prevGame.players[1].rear, ...prevGame.front.units].forEach((u) => prevHp.set(u.uid, u.hp));
-    document.querySelectorAll('.unit[data-ref]').forEach((el) => {
-      const u = findUnitView(el.dataset.ref);
-      if (prevHp.has(u.uid) && prevHp.get(u.uid) > u.hp) el.classList.add('flash');
-    });
-    [0, 1].forEach((i) => {
-      if (prevGame.players[i].hp > g.players[i].hp) document.querySelector(`.flag[data-ref="f${i}"]`)?.classList.add('flash');
-    });
-  }
+  applyFlip(snap, hitAt);
+  playEvents(plan, snap);
 
   renderMulligan();
   renderResult();
   tickTimer();
-  if (cardView) renderCardView();
+  if (hoverEl && !hoverEl.isConnected) hideInfo();
 }
 
 // ───────── 멀리건 ─────────
@@ -502,10 +681,6 @@ $('#mulligan').addEventListener('click', (e) => {
   }
   if (e.target.closest('#btn-mull')) { act({ type: 'mulligan', handIds: [...mullSel] }); mullSel = new Set(); }
 });
-$('#mulligan').addEventListener('mouseover', (e) => {
-  const c = e.target.closest('[data-card]');
-  if (c) preview(c.dataset.card);
-});
 
 function anyActionLeft() {
   const g = G();
@@ -528,7 +703,11 @@ function renderResult() {
       <button id="btn-tolobby">로비로</button>
       <button id="btn-hide">보드 보기</button>
     </div></div>`;
-  if (!el.dataset.hidden) el.classList.remove('hidden');
+  if (!el.dataset.hidden && el.classList.contains('hidden')) {
+    // 마지막 공격 연출이 보이도록 잠깐 기다렸다 띄운다
+    clearTimeout(el.showTimer);
+    el.showTimer = setTimeout(() => { if (G() && G().winner !== null && !el.dataset.hidden) el.classList.remove('hidden'); }, 1100);
+  }
 }
 
 function tickTimer() {
@@ -540,10 +719,12 @@ function tickTimer() {
 }
 setInterval(tickTimer, 500);
 
-// ───────── 게임 입력 ─────────
+// ───────── 게임 입력: 클릭 ─────────
+let suppressClick = false;
 $('#screen-game').addEventListener('click', (e) => {
   const g = G();
   if (!g) return;
+  if (suppressClick) { suppressClick = false; return; }
   const t = e.target;
   if (t.closest('#btn-end')) { act({ type: 'end' }); return; }
   if (t.closest('#btn-rematch')) { socket.emit('game:rematch', {}, (r) => r.error && toast(r.error)); return; }
@@ -551,61 +732,288 @@ $('#screen-game').addEventListener('click', (e) => {
   if (t.closest('#btn-hide')) { $('#result').dataset.hidden = '1'; $('#result').classList.add('hidden'); return; }
   if (t.closest('#btn-concede')) {
     if (g.winner === null) { if (confirmClick($('#btn-concede'), '한 번 더 누르면 항복')) act({ type: 'concede' }); }
-    else { delete $('#result').dataset.hidden; renderResult(); }
+    else { delete $('#result').dataset.hidden; $('#result').classList.remove('hidden'); renderResult(); }
     return;
   }
-  const handEl = t.closest('[data-hand]');
-  const refEl = t.closest('[data-ref]');
-  if (!myTurn() || !sel) {
-    // 아무것도 고르지 않은 상태: 손패는 크게 보기, 행동할 수 없는 함선도 크게 보기
-    if (handEl) return openCardView({ handId: handEl.dataset.hand });
-    if (refEl && refEl.dataset.card && !(myTurn() && g.actions[refEl.dataset.ref] && unitReady(refEl.dataset.ref))) {
-      return openCardView({ uid: refEl.dataset.ref });
-    }
-  }
   if (!myTurn()) return;
-
+  // 함선: 클릭으로도 선택 → 목표 클릭 (드래그를 못 쓰는 경우 대비)
   const gap = t.closest('.gap');
-  if (gap) {
-    const pos = Number(gap.dataset.pos);
-    if (sel && sel.kind === 'play') return choosePos(pos);
-    if (sel && sel.kind === 'unit') return act({ type: 'move', uid: sel.uid, pos });
-  }
-
-  if (handEl) return onHandClick(handEl.dataset.hand);
+  if (gap && sel && sel.kind === 'unit') return act({ type: 'move', uid: sel.uid, pos: Number(gap.dataset.pos) });
+  const refEl = t.closest('[data-ref]');
   if (refEl) return onRefClick(refEl.dataset.ref);
-
-  // 전선 빈 칸 클릭으로 이동 (전선이 비었을 때)
   if (t.closest('#lane-front') && sel && sel.kind === 'unit' && g.actions[sel.uid]?.canMove) {
     return act({ type: 'move', uid: sel.uid, pos: g.front.units.length });
   }
   if (sel) { sel = null; renderGame(); }
 });
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  if (cardView) return closeCardView();
-  if (sel) { sel = null; renderGame(); }
-});
+function cancelSel() { if (drag) cancelDrag(); if (sel) { sel = null; renderGame(); } clearArrow(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelSel(); });
+$('#screen-game').addEventListener('contextmenu', (e) => { if (sel || drag) { e.preventDefault(); cancelSel(); } });
 
 function unitReady(uid) {
   const a = G().actions[uid];
   return !!(a && (a.canMove || a.targets.length));
 }
 
-// ───────── 카드 크게 보기 ─────────
-let cardView = null; // { handId } 또는 { uid }
-function openCardView(v) { cardView = v; renderCardView(); }
-function closeCardView() { cardView = null; $('#cardview').classList.add('hidden'); }
+function onRefClick(ref) {
+  const g = G();
+  const targets = targetSet();
+  if (sel && targets.has(ref)) {
+    if (sel.kind === 'unit') return act({ type: 'attack', uid: sel.uid, target: ref });
+    if (sel.kind === 'play') return act({ type: 'play', handId: sel.id, target: ref, pos: sel.pos });
+  }
+  if (sel && sel.kind === 'play') return; // 출격 대상 고르는 중에는 다른 함선 선택 안 함
+  if (unitReady(ref)) {
+    sel = sel && sel.kind === 'unit' && sel.uid === ref ? null : { kind: 'unit', uid: ref };
+    return renderGame();
+  }
+  if (sel) { sel = null; renderGame(); }
+}
 
-function cardDetailHTML(c, unit) {
+// ───────── 게임 입력: 드래그 (하스스톤처럼) ─────────
+// 손패 카드: 함선은 아군 후방 칸에, 대상이 있는 카드는 대상에, 나머지는 전장으로 끌어 놓는다.
+// 함선: 적에게 끌어 놓으면 공격, 전선에 끌어 놓으면 이동.
+let drag = null;
+const arrowSvg = $('#arrow');
+function drawArrow(x1, y1, x2, y2, color) {
+  const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - Math.abs(x2 - x1) * 0.15 - 40;
+  const ang = Math.atan2(y2 - my, x2 - mx);
+  const hx = (a) => x2 - 22 * Math.cos(ang + a), hy = (a) => y2 - 22 * Math.sin(ang + a);
+  arrowSvg.innerHTML = `<path d="M${x1},${y1} Q${mx},${my} ${x2},${y2}" stroke="${color}" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="14 9" class="arrow-line"/>
+    <polygon points="${x2},${y2} ${hx(0.45)},${hy(0.45)} ${hx(-0.45)},${hy(-0.45)}" fill="${color}"/>`;
+  arrowSvg.classList.remove('hidden');
+}
+function clearArrow() { arrowSvg.classList.add('hidden'); arrowSvg.innerHTML = ''; }
+const center = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+const inside = (r, x, y, pad = 0) => x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+
+function nearestGap(lane, x, y) {
+  const gaps = [...lane.querySelectorAll('.gap')];
+  if (!gaps.length || !inside(lane.getBoundingClientRect(), x, y, 30)) return null;
+  let best = null, bd = Infinity;
+  for (const gp of gaps) {
+    const [cx] = center(gp.getBoundingClientRect());
+    const d = Math.abs(cx - x);
+    if (d < bd) { bd = d; best = gp; }
+  }
+  return best;
+}
+function refUnder(x, y) {
+  const el = document.elementFromPoint(x, y);
+  return el && el.closest('#screen-game [data-ref]');
+}
+
+$('#screen-game').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag || !G() || !myTurn()) return;
+  if (e.target.closest('.overlay') || e.target.closest('button')) return;
+  const handEl = e.target.closest('#hand [data-hand]');
+  const refEl = e.target.closest('[data-ref]');
+  if (sel && sel.kind === 'play' && sel.step === 'target' && sel.pos !== undefined) return; // 출격 대상 고르는 중
+  if (handEl) drag = { kind: 'hand', id: handEl.dataset.hand, el: handEl, x0: e.clientX, y0: e.clientY };
+  else if (refEl && unitReady(refEl.dataset.ref)) drag = { kind: 'unit', uid: refEl.dataset.ref, el: refEl, x0: e.clientX, y0: e.clientY };
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (!drag) {
+    // 출격 후 대상 고르기: 화살표가 마우스를 따라간다
+    if (sel && sel.kind === 'play' && sel.step === 'target' && sel.pos !== undefined && $('#pending')) {
+      const [x, y] = center($('#pending').getBoundingClientRect());
+      drawArrow(x, y, e.clientX, e.clientY, '#ff5d5d');
+    }
+    return;
+  }
+  if (!drag.active) {
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 7) return;
+    if (!startDrag()) return;
+  }
+  updateDrag(e.clientX, e.clientY);
+});
+
+function startDrag() {
+  const g = G();
+  hideInfo();
+  if (drag.kind === 'hand') {
+    const h = g.hand.find((x) => x.id === drag.id);
+    if (!h || !h.playable) {
+      if (h) toast(h.err);
+      drag.el.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'none' }], { duration: 240 });
+      drag = null;
+      return false;
+    }
+    const c = CARDS[h.cardId];
+    drag.mode = c.kind === 'ship' ? 'place' : h.targets && h.targets.length ? 'aim' : 'free';
+    drag.origin = drag.el.getBoundingClientRect();
+    const ghost = nodeFrom(cardHTML(h.cardId, { cost: h.cost, cls: 'dragcard' }));
+    ghost.style.width = `${drag.origin.width}px`;
+    document.body.appendChild(ghost);
+    drag.ghost = ghost;
+    sel = { kind: 'play', id: h.id, step: drag.mode === 'place' ? 'pos' : 'target', drag: true };
+  } else {
+    sel = { kind: 'unit', uid: drag.uid, drag: true };
+  }
+  drag.active = true;
+  renderGame();
+  return true;
+}
+
+function updateDrag(x, y) {
+  const handTop = $('#hand').getBoundingClientRect().top;
+  document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
+  const targets = targetSet();
+  if (drag.kind === 'unit') {
+    const src = drag.el.isConnected ? drag.el : document.querySelector(`[data-ref="${drag.uid}"]`);
+    const [sx, sy] = center(src.getBoundingClientRect());
+    const r = refUnder(x, y);
+    const gap = !r && nearestGap($('#lane-front'), x, y);
+    if (r && targets.has(r.dataset.ref)) r.classList.add('drop-hot');
+    else if (gap) gap.classList.add('drop-hot');
+    drawArrow(sx, sy, x, y, gap ? '#4fd18b' : '#ff5d5d');
+    return;
+  }
+  const gh = drag.ghost;
+  if (drag.mode === 'aim' && y < handTop - 10) {
+    // 대상이 있는 카드는 손 위로 올리면 화살표로 바뀐다
+    gh.classList.add('aiming');
+    gh.style.transform = `translate(${drag.origin.left}px, ${handTop - drag.origin.height * 0.55}px) scale(.8)`;
+    const [sx, sy] = [drag.origin.left + drag.origin.width / 2, handTop - drag.origin.height * 0.1];
+    const r = refUnder(x, y);
+    if (r && targets.has(r.dataset.ref)) r.classList.add('drop-hot');
+    drawArrow(sx, sy, x, y, '#ff5d5d');
+    return;
+  }
+  gh.classList.remove('aiming');
+  clearArrow();
+  const over = y < handTop - 10;
+  gh.style.transform = `translate(${x - drag.origin.width / 2}px, ${y - drag.origin.height * 0.6}px) rotate(${Math.max(-8, Math.min(8, (x - drag.x0) / 40))}deg) scale(${over ? 0.85 : 1})`;
+  if (drag.mode === 'place') { const gp = nearestGap($('#lane-me'), x, y); if (gp) gp.classList.add('drop-hot'); }
+  if (drag.mode === 'free') gh.classList.toggle('will-play', over);
+}
+
+document.addEventListener('pointerup', (e) => {
+  if (!drag) return;
+  const d = drag;
+  if (!d.active) { drag = null; return; } // 그냥 클릭
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 0);
+  finishDrag(e.clientX, e.clientY);
+});
+document.addEventListener('pointercancel', () => { if (drag) cancelDrag(); });
+
+function finishDrag(x, y) {
+  const g = G();
+  const d = drag;
+  const targets = targetSet();
+  const handTop = $('#hand').getBoundingClientRect().top;
+  clearArrow();
+  document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
+  if (d.kind === 'unit') {
+    const r = refUnder(x, y);
+    const gap = !r && nearestGap($('#lane-front'), x, y);
+    drag = null;
+    if (r && targets.has(r.dataset.ref)) return act({ type: 'attack', uid: d.uid, target: r.dataset.ref });
+    if (gap) return act({ type: 'move', uid: d.uid, pos: Number(gap.dataset.pos) });
+    sel = null;
+    return renderGame();
+  }
+  const h = g.hand.find((x2) => x2.id === d.id);
+  if (d.mode === 'place') {
+    const gp = nearestGap($('#lane-me'), x, y);
+    if (gp) {
+      const pos = Number(gp.dataset.pos);
+      removeGhost(d, true);
+      drag = null;
+      if (h.targets && h.targets.length) { sel = { kind: 'play', id: h.id, step: 'target', pos }; return renderGame(); }
+      return act({ type: 'play', handId: h.id, pos });
+    }
+  } else if (d.mode === 'aim') {
+    const r = refUnder(x, y);
+    if (r && targets.has(r.dataset.ref)) { removeGhost(d, true); drag = null; return act({ type: 'play', handId: h.id, target: r.dataset.ref }); }
+  } else if (y < handTop - 10) {
+    removeGhost(d, true); drag = null;
+    return act({ type: 'play', handId: h.id });
+  }
+  cancelDrag();
+}
+
+function removeGhost(d, played) {
+  if (!d.ghost) return;
+  const gh = d.ghost;
+  d.ghost = null;
+  if (played) { gh.animate([{ opacity: 1 }, { opacity: 0, filter: 'brightness(2)' }], { duration: 200 }).finished.then(() => gh.remove(), () => gh.remove()); return; }
+  // 손으로 되돌아가는 움직임
+  gh.classList.remove('aiming');
+  gh.style.transition = 'transform .22s ease-out, opacity .22s';
+  gh.style.transform = `translate(${d.origin.left}px, ${d.origin.top}px)`;
+  setTimeout(() => gh.remove(), 230);
+}
+function cancelDrag() {
+  const d = drag;
+  drag = null;
+  clearArrow();
+  document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
+  if (d) removeGhost(d, false);
+  if (sel && sel.drag) { sel = null; renderGame(); }
+}
+
+// ───────── 카드 정보: 1초 동안 올려 두면 표시 ─────────
+let hoverEl = null, hoverTimer = null;
+function hideInfo() {
+  clearTimeout(hoverTimer);
+  hoverEl = null;
+  $('#hoverinfo').classList.add('hidden');
+}
+document.addEventListener('pointerover', (e) => {
+  if (drag && drag.active) return;
+  const el = e.target.closest('#screen-game [data-card], #played [data-card]');
+  if (el === hoverEl) return;
+  hideInfo();
+  if (!el || el.classList.contains('dragcard')) return;
+  hoverEl = el;
+  hoverTimer = setTimeout(() => showInfo(el), 1000);
+});
+document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') hideInfo(); });
+// 터치: 1초 길게 누르면 표시, 손을 떼면 닫힘
+document.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hideInfo(); });
+
+function showInfo(el) {
+  const g = G();
+  if (!g || !el.isConnected) return;
+  const c = CARDS[el.dataset.card];
+  if (!c) return;
+  const unit = el.dataset.ref && findUnitView(el.dataset.ref);
+  const h = el.dataset.hand && g.hand.find((x) => x.id === el.dataset.hand);
+  const box = $('#hoverinfo');
+  const owner = unit ? (unit.owner === g.you ? '아군 함선' : '적 함선') : h ? '손패' : '';
+  box.innerHTML = `<div class="hi-card">${cardHTML(c.id, { cls: 'big', cost: h ? h.cost : undefined })}</div>
+    <div class="hi-info"><h3>${esc(c.name)} <span class="small">${owner}</span></h3>${cardDetailHTML(c, unit, h)}
+    ${h && myTurn() && !h.playable ? `<p class="cv-err">${esc(h.err || '')}</p>` : ''}</div>`;
+  box.classList.remove('hidden');
+  const r = el.getBoundingClientRect();
+  const bw = box.offsetWidth, bh = box.offsetHeight;
+  const midLeft = Math.max(8, Math.min(innerWidth - bw - 8, r.left + r.width / 2 - bw / 2));
+  let left, top;
+  if (el.closest('#hand, #mulligan') || (r.right + 14 + bw > innerWidth - 8 && r.left - bw - 14 < 8)) {
+    // 손패는 카드 위쪽에 띄운다 (옆 카드를 가리지 않게)
+    left = midLeft; top = r.top - bh - 14;
+    if (top < 8) top = r.bottom + 14;
+  } else {
+    left = r.right + 14 + bw <= innerWidth - 8 ? r.right + 14 : r.left - bw - 14;
+    top = r.top + r.height / 2 - bh / 2;
+  }
+  top = Math.max(8, Math.min(innerHeight - bh - 8, top));
+  box.style.left = `${left}px`;
+  box.style.top = `${top}px`;
+  box.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'ease-out' });
+}
+
+function cardDetailHTML(c, unit, h) {
   const rows = [];
   const row = (k, v) => rows.push(`<tr><th>${k}</th><td>${v}</td></tr>`);
   const f = FACTIONS[c.faction];
   row('종류', c.kind === 'ship' ? `함선 · ${TYPES[c.type].name}` : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? '장비' : '대응');
   if (f) row('진영', `${f.name} (${f.tier === 'main' ? '메인' : '서브'})`);
   row('희귀도', c.rarity + (c.gp ? ` · 제네시스 ${c.gp}점` : ''));
-  const hc = cardView && cardView.handId && G() && G().hand.find((x) => x.id === cardView.handId);
-  row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${hc && hc.cost !== c.cost ? `<b>${hc.cost}</b> <span class="muted">(원래 ${c.cost})</span>` : c.cost}`);
+  row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${h && h.cost !== c.cost ? `<b>${h.cost}</b> <span class="muted">(원래 ${c.cost})</span>` : c.cost}`);
   if (c.kind === 'ship') {
     row('공격력 / 체력', unit ? `<b>${unit.atk}</b> / <b>${unit.hp}</b> <span class="muted">(카드 ${c.atk} / ${c.hp}, 최대 체력 ${unit.maxHp})</span>` : `${c.atk} / ${c.hp}`);
     row('운용 코스트', `연료 ${unit ? unit.op : c.op} <span class="muted">(이동·공격 각각)</span>`);
@@ -617,7 +1025,7 @@ function cardDetailHTML(c, unit) {
     row('장착 가능', `${equipLimit(c)} · 진영 무관, 내 함선 한 척에 1개`);
   }
   if (unit) {
-    if (unit.equips.length) row('장비', unit.equips.map((id) => `⚙ ${esc(CARDS[id].name)}${CARDS[id].text ? ` <span class="muted">— ${esc(CARDS[id].text)}</span>` : ''}`).join('<br>'));
+    if (unit.equips.length) row('장비', unit.equips.map((id) => `⚙ ${esc(CARDS[id].name)} (+${CARDS[id].atk}/+${CARDS[id].hp})${CARDS[id].text ? ` <span class="muted">— ${esc(CARDS[id].text)}</span>` : ''}`).join('<br>'));
     const st = [];
     if (unit.stunned) st.push('💫 행동 불능 (자기 턴이 끝나면 풀림)');
     if (unit.summoned && !unit.kw.includes('기습')) st.push('이번 턴에 출격 (행동 불가)');
@@ -631,79 +1039,10 @@ function cardDetailHTML(c, unit) {
     ${c.text ? `<div class="cv-text">${esc(c.text)}</div>` : ''}${kwRows ? `<div class="cv-kw">${kwRows}</div>` : ''}`;
 }
 
-function renderCardView() {
-  const g = G();
-  if (!cardView || !g) return closeCardView();
-  const h = cardView.handId && g.hand.find((x) => x.id === cardView.handId);
-  const unit = cardView.uid && findUnitView(cardView.uid);
-  if (!h && !unit) return closeCardView();
-  const cardId = h ? h.cardId : unit.cardId;
-  const c = CARDS[cardId];
-  const canUse = h && myTurn() && h.playable;
-  const owner = unit ? (unit.owner === g.you ? '아군 함선' : '적 함선') : '손패';
-  $('#cardview').innerHTML = `<div class="cv-box">
-    <div class="cv-card">${cardHTML(cardId, { cls: 'big' })}</div>
-    <div class="cv-info">
-      <h2>${esc(c.name)} <span class="small">${owner}</span></h2>
-      ${cardDetailHTML(c, unit)}
-      ${h && !canUse ? `<p class="cv-err">${esc(myTurn() ? h.err || '' : '상대의 턴입니다.')}</p>` : ''}
-      <div class="row">
-        ${h ? `<button class="primary" id="cv-use" ${canUse ? '' : 'disabled'}>사용하기</button>` : ''}
-        <button id="cv-close">닫기</button>
-      </div>
-    </div></div>`;
-  $('#cardview').classList.remove('hidden');
-}
-
-$('#cardview').addEventListener('click', (e) => {
-  e.stopPropagation(); // 게임 화면의 클릭 처리로 넘어가지 않게
-  if (e.target.closest('#cv-use')) {
-    const id = cardView.handId;
-    closeCardView();
-    return onHandClick(id);
-  }
-  if (e.target.closest('#cv-close') || !e.target.closest('.cv-box')) closeCardView();
-});
-$('#screen-game').addEventListener('contextmenu', (e) => { if (sel) { e.preventDefault(); sel = null; renderGame(); } });
-
-function onHandClick(id) {
-  const g = G();
-  const h = g.hand.find((x) => x.id === id);
-  if (!h) return;
-  if (sel && sel.kind === 'play' && sel.id === id) { sel = null; return renderGame(); }
-  if (!h.playable) return toast(h.err);
-  const c = CARDS[h.cardId];
-  if (c.kind === 'ship') {
-    sel = { kind: 'play', id, step: 'pos' };
-    return renderGame();
-  }
-  if (h.targets && h.targets.length) { sel = { kind: 'play', id, step: 'target' }; return renderGame(); }
-  act({ type: 'play', handId: id });
-}
-
-function choosePos(pos) {
-  const h = G().hand.find((x) => x.id === sel.id);
-  sel.pos = pos;
-  if (h.targets && h.targets.length) { sel.step = 'target'; return renderGame(); }
-  act({ type: 'play', handId: h.id, pos });
-}
-
-function onRefClick(ref) {
-  const g = G();
-  const targets = targetSet();
-  if (sel && targets.has(ref)) {
-    if (sel.kind === 'unit') return act({ type: 'attack', uid: sel.uid, target: ref });
-    if (sel.kind === 'play') return act({ type: 'play', handId: sel.id, target: ref, pos: sel.pos });
-  }
-  if (g.actions[ref]) {
-    sel = sel && sel.kind === 'unit' && sel.uid === ref ? null : { kind: 'unit', uid: ref };
-    return renderGame();
-  }
-  if (sel) { sel = null; renderGame(); }
-}
-
 function leaveGame() {
-  closeCardView();
+  hideInfo();
+  if (drag) cancelDrag();
+  clearArrow();
   socket.emit('room:leave', {}, () => {});
   store.session = null;
   S = null; sel = null;
@@ -751,8 +1090,9 @@ ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 <p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장).
 메인 진영으로는 <b>메인 진영</b>(이글 유니언, 로열 네이비, 사쿠라 엠파이어, 메탈 블러드)만 고를 수 있고, 동맹 진영은 메인·서브 아무거나 고를 수 있습니다. 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
 <h2>조작</h2>
-<p>카드나 함선을 누르면 크게 보면서 자세한 정보를 볼 수 있습니다. 손패 카드는 큰 창에서 <b>사용하기</b> → (함선이면 초록 칸에서 위치 선택) → (대상이 있으면 빨간 대상 클릭).<br>
-초록 테두리 함선 클릭 → 빨간 목표 클릭으로 공격, 전선의 초록 칸 클릭으로 이동. 우클릭/Esc로 취소.</p>
+<p>손패 카드를 <b>끌어서</b> 씁니다. 함선은 아군 후방의 원하는 칸에, 대상이 있는 카드는 대상(빨간 테두리) 위에, 나머지는 전장 위로 끌어 놓으면 됩니다. 출격 효과에 대상이 있으면 놓은 뒤 화살표로 대상을 클릭합니다.<br>
+초록 테두리 함선을 <b>끌어서</b> 적 함선·기함에 놓으면 공격, 전선에 놓으면 이동합니다(클릭으로 선택한 뒤 목표를 클릭해도 됩니다). 우클릭/Esc로 취소.<br>
+카드나 함선 위에 마우스를 <b>1초</b> 올려 두면(휴대폰은 길게 누르면) 자세한 정보가 뜹니다.</p>
 <h2>진영</h2>
 ${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b> <span class="small">${f.tier === 'main' ? '메인' : '서브'}</span>: ${f.desc}</p>`).join('')}
 `;

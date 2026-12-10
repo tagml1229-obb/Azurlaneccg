@@ -5,7 +5,9 @@
   const { chooseAction } = window.AL_AI;
   const { validateDeck, buildStarterDeck, MAIN_FACTIONS } = window.AL_DECK;
   const { FACTIONS } = window.AL_CARDS;
-  const BOT_DELAY_MS = 900;
+  let lastBot = null;
+  // 카드를 냈으면 화면에 카드가 보일 시간을 더 준다
+  const botDelay = (last) => (last === 'play' ? 1900 : last === 'attack' ? 1300 : 1000);
   const ONLY_PRACTICE = '이 버전에서는 AI 연습만 할 수 있어요. 친구와 대전은 서버 버전에서 할 수 있습니다.';
 
   function makeBot() {
@@ -54,9 +56,9 @@
       botTimer = setTimeout(() => {
         botTimer = null;
         if (!room || room.game !== g || g.winner !== null || g.current !== 1) return;
-        try { g.apply(1, chooseAction(g, 1)); } catch (err) { console.error(err); g.apply(1, { type: 'end' }); }
+        try { const a = chooseAction(g, 1); lastBot = a.type; g.apply(1, a); } catch (err) { console.error(err); g.apply(1, { type: 'end' }); }
         sync();
-      }, BOT_DELAY_MS);
+      }, botDelay(lastBot));
     }
 
     function handle(ev, d = {}, cb) {

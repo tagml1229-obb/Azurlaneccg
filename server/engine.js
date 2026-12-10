@@ -89,6 +89,14 @@ class Game {
     this.log.push({ n: this.turnNumber, text });
     if (this.log.length > RULES.LOG_MAX) this.log.shift();
   }
+  // 화면 연출용 사건 (공격, 피해, 카드 사용 등). 판정에는 쓰지 않는다.
+  emit(ev) {
+    if (!this.events) this.events = [];
+    this.evSeq = (this.evSeq || 0) + 1;
+    this.events.push({ id: this.evSeq, ...ev });
+    if (this.events.length > 80) this.events.shift();
+  }
+  refOf(t) { return t.flag !== undefined ? `f${t.flag}` : t.uid; }
   pick(arr) { return arr.length ? arr[Math.floor(this.rng() * arr.length)] : null; }
   name(p) { return this.players[p].name; }
 
@@ -218,6 +226,7 @@ class Game {
     pl.fuel = pl.maxFuel;
     for (const u of this.unitsOf(p)) { u.summoned = false; u.moved = false; u.attacked = false; u.attacks = 0; }
     this.addLog(`── ${this.turnNumber}턴: ${pl.name} ──`);
+    this.emit({ type: 'turn', p: this.current });
     this.draw(p, 1);
     this.checkWinner();
     this.trigger(this.unitsOf(p), 'turnStart');
@@ -279,11 +288,13 @@ class Game {
       if (t.kw.includes('방벽')) {
         t.kw.splice(t.kw.indexOf('방벽'), 1);
         this.addLog(`${t.name}의 방벽이 피해를 막았다.`);
+        this.emit({ type: 'shield', ref: t.uid });
         return 0;
       }
       t.hp -= n;
       (this.damagedQueue = this.damagedQueue || []).push(t);
     }
+    this.emit({ type: 'damage', ref: this.refOf(t), n });
     if (!quiet) this.addLog(`${this.label(t)}에 ${n} 피해.`);
     return n;
   }
@@ -308,6 +319,7 @@ class Game {
       pl.hp = Math.min(RULES.START_HP, pl.hp + n);
     } else t.hp = Math.min(t.maxHp, t.hp + n);
     this.addLog(`${this.label(t)}이(가) ${n} 회복.`);
+    this.emit({ type: 'heal', ref: this.refOf(t), n });
   }
 
   // ───────── 효과 ─────────
@@ -480,6 +492,7 @@ class Game {
       if (c.trigger !== trigger || this.winner !== null) continue;
       pl.secrets.splice(pl.secrets.indexOf(s), 1);
       this.addLog(`${pl.name}의 대응 [${c.name}] 발동!`);
+      this.emit({ type: 'secret', p: owner, cardId: c.id });
       if (this.runEffects(owner, c.effects, ctx)) { negated = true; break; }
     }
     return negated;
@@ -609,11 +622,13 @@ class Game {
     if (c.kind === 'counter') {
       pl.secrets.push({ id: h.id, cardId: c.id });
       this.addLog(`${pl.name}이(가) 대응 카드를 깔았다.`);
+      this.emit({ type: 'play', p, cardId: c.id, kind: 'counter' });
       return;
     }
 
     if (c.kind === 'tactic') {
       this.addLog(`${pl.name}: 명령 [${c.name}]${tRef ? ` → ${this.label(tRef)}` : ''}`);
+      this.emit({ type: 'play', p, cardId: c.id, kind: 'tactic', target: tRef ? this.refOf(tRef) : null });
       if (this.fireSecrets(1 - p, 'enemyTactic', {})) { this.addLog(`[${c.name}]이(가) 무효화되었다.`); return; }
       this.runEffects(p, c.effects, { target: tRef });
       this.trigger(this.unitsOf(p), 'tactic');
@@ -622,6 +637,7 @@ class Game {
 
     if (c.kind === 'equip') {
       const u = tRef;
+      this.emit({ type: 'play', p, cardId: c.id, kind: 'equip', target: u.uid });
       u.equips.push(c.id);
       u.atk += c.atk; u.hp += c.hp; u.maxHp += c.hp;
       for (const k of c.kw) if (!u.kw.includes(k)) u.kw.push(k);
@@ -635,6 +651,7 @@ class Game {
     const u = this.makeUnit(c.id, p);
     this.insertRear(p, u, pos);
     this.addLog(`${pl.name}: ${c.name} 출격.`);
+    this.emit({ type: 'play', p, cardId: c.id, kind: 'ship', uid: u.uid, target: tRef ? this.refOf(tRef) : null });
     if (c.on.deploy) this.runEffects(p, c.on.deploy, { self: u, target: tRef });
     if (this.locate(u)) this.trigger(this.unitsOf(p).filter((o) => o !== u), 'allyDeploy', (o) => ({ self: o, trigger: u }));
     if (this.locate(u)) this.fireSecrets(1 - p, 'enemyDeploy', { trigger: u });
@@ -671,6 +688,7 @@ class Game {
     u.attacked = true;
     u.attacks++;
     this.addLog(`${u.name} → ${this.label(t)} 공격!`);
+    this.emit({ type: 'attack', p, from: u.uid, to: target });
     this.trigger([u], 'attack', () => ({ self: u, target: t }));
     if (!this.locate(u) || this.winner !== null) return;
     if (t.flag === undefined && !this.locate(t)) return; // 공격 시 효과로 목표가 이미 격침
@@ -734,6 +752,8 @@ class Game {
       }),
       actions,
       log: this.log.slice(-40),
+      // 상대가 깐 대응 카드는 이름을 숨긴다
+      events: (this.events || []).map((e) => (e.type === 'play' && e.kind === 'counter' && e.p !== p ? { ...e, cardId: null } : e)),
     };
   }
 }

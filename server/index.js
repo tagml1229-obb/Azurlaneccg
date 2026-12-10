@@ -9,7 +9,8 @@ const { validateDeck, buildStarterDeck, MODES, MAIN_FACTIONS } = require('../sha
 const { FACTIONS } = require('../shared/cards');
 const { chooseAction } = require('./ai');
 
-const BOT_DELAY_MS = 900;
+// 카드를 냈으면 화면에 카드가 보일 시간을 더 준다
+const botDelay = (last) => (last === 'play' ? 1900 : last === 'attack' ? 1300 : 1000);
 
 const PORT = Number(process.env.PORT) || 3000;
 const TURN_MS = Number(process.env.TURN_SECONDS || 90) * 1000;
@@ -119,13 +120,15 @@ class Room {
       this.botTimer = null;
       if (!rooms.has(this.code) || !this.game || this.game.winner !== null || this.game.current !== p) return;
       try {
-        this.game.apply(p, chooseAction(this.game, p));
+        const a = chooseAction(this.game, p);
+        this.lastBot = a.type;
+        this.game.apply(p, a);
       } catch (err) {
         console.error('AI 오류:', err);
         this.game.apply(p, { type: 'end' });
       }
       this.sync();
-    }, BOT_DELAY_MS);
+    }, botDelay(this.lastBot));
   }
 
   destroy() {
