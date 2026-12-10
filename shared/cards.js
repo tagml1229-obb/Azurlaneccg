@@ -20,14 +20,15 @@
   else root.AL_CARDS = mod;
 })(typeof self !== 'undefined' ? self : this, function () {
   const FACTIONS = {
-    eu: { name: '이글 유니언', color: '#3d7be0', desc: '램프(연료 펌핑), 수비적' },
-    rn: { name: '로열 네이비', color: '#c9a640', desc: '명령, 대응 위주' },
-    mb: { name: '메탈 블러드', color: '#b03a3a', desc: '미드레인지, 밸런스' },
-    se: { name: '사쿠라 엠파이어', color: '#e07aa8', desc: '어그로' },
-    sd: { name: '사르데냐 엠파이어', color: '#3ba36b', desc: '특이한 효과' },
-    nu: { name: '노스 유니언', color: '#8fb8d8', desc: '안티 어그로' },
-    ir: { name: '아이리스 리브레', color: '#9b7be0', desc: '메인 진영 보조' },
-    vi: { name: '비시아 성좌', color: '#6b6b8a', desc: '자해, 낮은 체력일 때 이득' },
+    // tier 'main': 메인·동맹 모두 가능 / 'sub': 동맹으로만 사용 가능
+    eu: { name: '이글 유니언', tier: 'main', color: '#3d7be0', desc: '램프(연료 펌핑), 수비적' },
+    rn: { name: '로열 네이비', tier: 'main', color: '#c9a640', desc: '명령, 대응 위주' },
+    mb: { name: '메탈 블러드', tier: 'main', color: '#b03a3a', desc: '미드레인지, 밸런스' },
+    se: { name: '사쿠라 엠파이어', tier: 'main', color: '#e07aa8', desc: '어그로' },
+    sd: { name: '사르데냐 엠파이어', tier: 'sub', color: '#3ba36b', desc: '특이한 효과' },
+    nu: { name: '노스 유니언', tier: 'sub', color: '#8fb8d8', desc: '안티 어그로' },
+    ir: { name: '아이리스 리브레', tier: 'sub', color: '#9b7be0', desc: '메인 진영 보조' },
+    vi: { name: '비시아 성좌', tier: 'sub', color: '#6b6b8a', desc: '자해, 낮은 체력일 때 이득' },
   };
 
   const TYPES = {
@@ -39,7 +40,7 @@
 
   const KEYWORDS = {
     기습: '출격한 턴에 바로 이동·공격할 수 있다.',
-    엄호: '같은 열에서 자기 양옆의 아군 함선을 지킨다. 적은 엄호 함선을 먼저 격침해야 그 양옆을 공격할 수 있다.',
+    엄호: '같은 열에서 자기 양옆의 아군 함선과 기함을 지킨다. 적은 엄호 함선을 먼저 격침해야 그 양옆을 공격할 수 있다. 엄호 함선끼리는 서로 지키지 않는다.',
     방공: '적 항모는 방공 함선만 목표로 고를 수 있다. 항모가 방공 함선을 공격하면 반격 피해를 받는다.',
   };
 

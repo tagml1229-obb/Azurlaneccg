@@ -3,14 +3,14 @@
 (function () {
   const { Game, RuleError } = window.AL_ENGINE;
   const { chooseAction } = window.AL_AI;
-  const { validateDeck, buildStarterDeck } = window.AL_DECK;
+  const { validateDeck, buildStarterDeck, MAIN_FACTIONS } = window.AL_DECK;
   const { FACTIONS } = window.AL_CARDS;
   const BOT_DELAY_MS = 900;
   const ONLY_PRACTICE = '이 버전에서는 AI 연습만 할 수 있어요. 친구와 대전은 서버 버전에서 할 수 있습니다.';
 
   function makeBot() {
     const fs = Object.keys(FACTIONS);
-    const main = fs[Math.floor(Math.random() * fs.length)];
+    const main = MAIN_FACTIONS[Math.floor(Math.random() * MAIN_FACTIONS.length)];
     let ally;
     do ally = fs[Math.floor(Math.random() * fs.length)]; while (ally === main);
     return { name: `AI · ${FACTIONS[main].name}`, deckList: validateDeck(buildStarterDeck(main, ally), 'unlimited').list };

@@ -19,6 +19,7 @@
     const { main, ally } = deck;
     if (!FACTIONS[main]) errors.push('메인 진영을 골라야 합니다.');
     if (!FACTIONS[ally]) errors.push('동맹 진영을 골라야 합니다.');
+    if (FACTIONS[main] && FACTIONS[main].tier !== 'main') errors.push(`${FACTIONS[main].name}은(는) 서브 진영이라 메인으로 쓸 수 없습니다.`);
     if (main && main === ally) errors.push('메인과 동맹 진영은 달라야 합니다.');
 
     const list = [];
@@ -63,5 +64,7 @@
     return { name: `${FACTIONS[main].name} + ${FACTIONS[ally].name}`, main, ally, cards };
   }
 
-  return { DECK_SIZE, ALLY_MAX, RARITY_MAX, MODES, validateDeck, buildStarterDeck };
+  const MAIN_FACTIONS = Object.keys(FACTIONS).filter((k) => FACTIONS[k].tier === 'main');
+
+  return { DECK_SIZE, ALLY_MAX, RARITY_MAX, MODES, MAIN_FACTIONS, validateDeck, buildStarterDeck };
 });

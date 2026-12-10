@@ -48,6 +48,7 @@ function evaluate(g, p) {
   if (g.front.owner === p) s += 2 + g.front.units.length * 0.5;
   else if (g.front.owner === 1 - p) s -= 2;
   s += coverBonus(me.rear) * 1.2;
+  if (me.rear[0] && me.rear[0].kw.includes('엄호')) s += Math.max(2, 12 - me.hp * 0.4); // 기함 엄호
   if (g.front.owner === p) s += coverBonus(g.front.units) * 1.2;
   s += me.hand.filter((h) => h.cardId !== 'supply').length * 1.5;
   s += me.maxFuel * 1.2 + me.secrets.length * 3 + me.fuel * 0.05;

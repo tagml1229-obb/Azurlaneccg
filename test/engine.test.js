@@ -9,14 +9,19 @@ function seeded(seed) {
   return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-// 1) 모든 진영 조합의 스타터 덱이 규칙을 통과하는지
+// 1) 메인 진영 × 모든 동맹 조합의 스타터 덱이 규칙을 통과하는지, 서브 진영 메인은 거부되는지
 const factions = Object.keys(FACTIONS);
+const mains = factions.filter((k) => FACTIONS[k].tier === 'main');
+assert.deepStrictEqual(mains.sort(), ['eu', 'mb', 'rn', 'se']);
+let combos = 0;
 for (const m of factions) for (const a of factions) {
   if (m === a) continue;
-  const r = validateDeck(buildStarterDeck(m, a), 'standard');
-  assert.ok(r.ok, `${m}+${a}: ${r.errors.join(', ')}`);
+  const r = validateDeck(buildStarterDeck(m, a), 'unlimited');
+  if (FACTIONS[m].tier === 'main') { assert.ok(r.ok, `${m}+${a}: ${r.errors.join(', ')}`); combos++; }
+  else assert.ok(!r.ok && r.errors.some((e) => e.includes('서브 진영')), `${m}(서브)+${a}는 거부돼야 함`);
 }
-console.log('✓ 스타터 덱 56종 모두 유효');
+for (const m of mains) for (const a of factions) if (m !== a) assert.ok(validateDeck(buildStarterDeck(m, a), 'standard').ok);
+console.log(`✓ 메인 진영 스타터 덱 ${combos}종 유효, 서브 진영 메인은 거부`);
 
 // 2) 덱 규칙 위반 감지
 {
@@ -51,13 +56,28 @@ function setup() {
   g.players[1].rear.push(cover, plain, aa); // plain은 엄호에 보호됨
   const dd = g.makeUnit('mb_z1', 0); dd.summoned = false; g.front.units.push(dd); g.front.owner = 0;
   const ddT = g.attackTargets(0, dd);
-  assert.ok(ddT.includes(cover.uid) && !ddT.includes(plain.uid) && ddT.includes('f1'), '엄호');
+  assert.ok(ddT.includes(cover.uid) && !ddT.includes(plain.uid) && !ddT.includes('f1'), '엄호 (첫 칸 엄호가 기함도 보호)');
   assert.deepStrictEqual(g.attackTargets(0, cv), [aa.uid], '방공');
   const hpBefore = cv.hp;
   g.apply(0, { type: 'attack', uid: cv.uid, target: aa.uid });
   assert.strictEqual(cv.hp, hpBefore - 3, '방공 반격');
 }
-console.log('✓ 반격 / 엄호 / 방공');
+// 엄호: 기함 보호, '유닛 엄호 엄호 유닛'이면 가운데 둘만 공격 가능
+{
+  const g = setup();
+  const atk = g.makeUnit('mb_z1', 0); atk.summoned = false; g.front.units.push(atk); g.front.owner = 0; // 전선 → 적 후방
+  const [u1, c1, c2, u2] = ['mb_z1', 'mb_hipper', 'mb_hipper', 'mb_z1'].map((id) => g.makeUnit(id, 1));
+  g.players[1].rear.push(u1, c1, c2, u2);
+  // 기함 옆(첫 칸)이 엄호가 아니면 기함 공격 가능
+  assert.deepStrictEqual(g.attackTargets(0, atk).sort(), [c1.uid, c2.uid, 'f1'].sort(), '유닛 엄호 엄호 유닛');
+  // 기함 바로 옆이 엄호면 기함은 보호
+  g.players[1].rear = [c1, u1];
+  assert.deepStrictEqual(g.attackTargets(0, atk), [c1.uid], '기함 엄호');
+  // 항모는 엄호를 무시하고 기함 공격 가능
+  const cv = g.makeUnit('eu_lexington', 0); cv.summoned = false; g.players[0].rear.push(cv);
+  assert.ok(g.attackTargets(0, cv).includes('f1'), '항모는 엄호 무시');
+}
+console.log('✓ 반격 / 엄호(기함 보호 포함) / 방공');
 
 // 4) 무작위 대전 퍼징
 function legalActions(g) {
@@ -81,7 +101,7 @@ const wins = { 0: 0, 1: 0, '-1': 0 };
 for (let s = 1; s <= 600; s++) {
   const rng = seeded(s);
   const f = factions;
-  const m0 = f[s % 8], a0 = f[(s + 3) % 8], m1 = f[(s * 7) % 8], a1 = f[(s * 7 + 1) % 8];
+  const m0 = mains[s % 4], a0 = f[(s + 3) % 8], m1 = mains[(s * 7) % 4], a1 = f[(s * 7 + 1) % 8];
   const decks = [buildStarterDeck(m0, a0), buildStarterDeck(m1, a1)].map((d) => validateDeck(d).list);
   const g = new Game({ decks, names: ['A', 'B'], rng });
   let steps = 0;

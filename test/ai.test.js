@@ -7,6 +7,7 @@ const { FACTIONS } = require('../shared/cards');
 const { validateDeck, buildStarterDeck } = require('../shared/deck');
 
 const f = Object.keys(FACTIONS);
+const MAINS = f.filter((k) => FACTIONS[k].tier === 'main');
 function randomAction(g) {
   const v = g.view(g.current);
   const acts = [];
@@ -21,7 +22,7 @@ function randomAction(g) {
 function play(n, bots) {
   const res = { ai: 0, other: 0, draw: 0, ms: 0, steps: 0 };
   for (let s = 0; s < n; s++) {
-    const decks = [0, 1].map(() => { const m = f[Math.floor(Math.random() * 8)]; let a; do a = f[Math.floor(Math.random() * 8)]; while (a === m); return validateDeck(buildStarterDeck(m, a)).list; });
+    const decks = [0, 1].map(() => { const m = MAINS[Math.floor(Math.random() * MAINS.length)]; let a; do a = f[Math.floor(Math.random() * 8)]; while (a === m); return validateDeck(buildStarterDeck(m, a)).list; });
     const g = new Game({ decks, names: ['A', 'B'] });
     let steps = 0;
     while (g.winner === null && steps < 4000) {

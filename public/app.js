@@ -1,14 +1,14 @@
 /* global io, AL_CARDS, AL_DECK */
 'use strict';
 const { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE } = AL_CARDS;
-const { validateDeck, buildStarterDeck, MODES, RARITY_MAX, DECK_SIZE, ALLY_MAX } = AL_DECK;
+const { validateDeck, buildStarterDeck, MODES, RARITY_MAX, DECK_SIZE, ALLY_MAX, MAIN_FACTIONS } = AL_DECK;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RARITY_ORDER = { R: 0, SR: 1, SSR: 2, UR: 3 };
 
 // ───────── 저장소 ─────────
-const STARTERS = [['eu', 'nu'], ['rn', 'ir'], ['mb', 'vi'], ['se', 'sd'], ['sd', 'se'], ['nu', 'eu'], ['ir', 'rn'], ['vi', 'mb']]
+const STARTERS = [['eu', 'nu'], ['rn', 'ir'], ['mb', 'vi'], ['se', 'sd'], ['eu', 'rn'], ['rn', 'se'], ['mb', 'eu'], ['se', 'mb']]
   .map(([m, a]) => ({ ...buildStarterDeck(m, a), key: `starter:${m}-${a}`, starter: true }));
 
 // 저장소가 막힌 환경(시크릿 모드, 샌드박스)에서도 메모리로 동작
@@ -42,6 +42,7 @@ function confirmClick(btn, label) {
 if (window.AL_OFFLINE) document.body.classList.add('offline');
 function allDecks() { return [...store.decks.map((d) => ({ ...d, key: `my:${d.id}` })), ...STARTERS]; }
 function currentDeck() { return allDecks().find((d) => d.key === store.deckKey) || STARTERS[0]; }
+const tierName = (k) => (FACTIONS[k].tier === 'main' ? '메인' : '서브');
 
 // ───────── 공통 UI ─────────
 let toastTimer;
@@ -206,13 +207,18 @@ function renderDeckEditor() {
     editing = cur.starter ? { ...newDeck(), name: cur.name, main: cur.main, ally: cur.ally, cards: { ...cur.cards } }
       : JSON.parse(JSON.stringify(store.decks.find((d) => `my:${d.id}` === cur.key)));
   }
+  if (FACTIONS[editing.main].tier !== 'main') {
+    toast(`${FACTIONS[editing.main].name}은(는) 서브 진영이라 메인으로 쓸 수 없어 메인 진영을 바꿨습니다.`, true);
+    editing.main = MAIN_FACTIONS.find((k) => k !== editing.ally);
+    for (const id of Object.keys(editing.cards)) if (![editing.main, editing.ally].includes(CARDS[id].faction)) delete editing.cards[id];
+  }
   // 내 덱 목록
   $('#my-decks').innerHTML = store.decks.map((d) => `<div class="deck-item ${editing.id === d.id ? 'sel' : ''}" data-id="${d.id}">${esc(d.name)}<div class="small">${FACTIONS[d.main].name} + ${FACTIONS[d.ally].name}</div></div>`).join('') ||
     '<div class="small">저장된 덱이 없습니다.</div>';
-  const fOpts = (v) => Object.entries(FACTIONS).map(([k, f]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${f.name}</option>`).join('');
+  const fOpts = (keys, v) => keys.map((k) => `<option value="${k}" ${k === v ? 'selected' : ''}>${FACTIONS[k].name} (${tierName(k)})</option>`).join('');
   $('#de-name').value = editing.name;
-  $('#de-main').innerHTML = fOpts(editing.main);
-  $('#de-ally').innerHTML = fOpts(editing.ally);
+  $('#de-main').innerHTML = fOpts(MAIN_FACTIONS, editing.main);
+  $('#de-ally').innerHTML = fOpts(Object.keys(FACTIONS).filter((k) => k !== editing.main), editing.ally);
   renderCollection();
   renderDeckContents();
 }
@@ -254,8 +260,9 @@ $('#de-filter').addEventListener('change', renderCollection);
 function onFactionChange() {
   editing.main = $('#de-main').value;
   editing.ally = $('#de-ally').value;
+  if (editing.main === editing.ally) editing.ally = Object.keys(FACTIONS).find((k) => k !== editing.main);
   for (const id of Object.keys(editing.cards)) if (![editing.main, editing.ally].includes(CARDS[id].faction)) delete editing.cards[id];
-  renderCollection(); renderDeckContents();
+  renderDeckEditor();
 }
 $('#de-main').addEventListener('change', onFactionChange);
 $('#de-ally').addEventListener('change', onFactionChange);
@@ -588,12 +595,13 @@ $('#rules-body').innerHTML = `
 <h2>키워드</h2>
 ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 <h2>덱</h2>
-<p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장). 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
+<p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장).
+메인 진영으로는 <b>메인 진영</b>(이글 유니언, 로열 네이비, 사쿠라 엠파이어, 메탈 블러드)만 고를 수 있고, 동맹 진영은 메인·서브 아무거나 고를 수 있습니다. 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
 <h2>조작</h2>
 <p>손패 카드 클릭 → (함선이면 초록 칸에서 위치 선택) → (대상이 있으면 빨간 대상 클릭).<br>
 초록 테두리 함선 클릭 → 빨간 목표 클릭으로 공격, 전선의 초록 칸 클릭으로 이동. 우클릭/Esc로 취소.</p>
 <h2>진영</h2>
-${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b>: ${f.desc}</p>`).join('')}
+${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b> <span class="small">${f.tier === 'main' ? '메인' : '서브'}</span>: ${f.desc}</p>`).join('')}
 `;
 
 showScreen('lobby');

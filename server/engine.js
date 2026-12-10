@@ -393,7 +393,10 @@ class Game {
     }
     const covered = (s) => !s.t.kw.includes('엄호') &&
       [s.arr[s.i - 1], s.arr[s.i + 1]].some((n) => n && n.kw.includes('엄호'));
-    return [...ships.filter((s) => !covered(s)).map((s) => s.t.uid), ...(flag ? [`f${e}`] : [])];
+    // 기함은 후방의 맨 왼쪽 칸. 바로 옆(후방 첫 번째) 함선이 엄호면 기함도 보호된다.
+    const enemyRear = this.players[e].rear;
+    const flagCovered = enemyRear.length > 0 && enemyRear[0].kw.includes('엄호');
+    return [...ships.filter((s) => !covered(s)).map((s) => s.t.uid), ...(flag && !flagCovered ? [`f${e}`] : [])];
   }
 
   canAttack(p, u) {

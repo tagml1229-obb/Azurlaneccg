@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const { Game, RuleError } = require('./engine');
-const { validateDeck, buildStarterDeck, MODES } = require('../shared/deck');
+const { validateDeck, buildStarterDeck, MODES, MAIN_FACTIONS } = require('../shared/deck');
 const { FACTIONS } = require('../shared/cards');
 const { chooseAction } = require('./ai');
 
@@ -127,7 +127,7 @@ class Room {
 
 function makeBot() {
   const fs = Object.keys(FACTIONS);
-  const main = fs[crypto.randomInt(fs.length)];
+  const main = MAIN_FACTIONS[crypto.randomInt(MAIN_FACTIONS.length)];
   let ally;
   do ally = fs[crypto.randomInt(fs.length)]; while (ally === main);
   return {
