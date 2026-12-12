@@ -4,6 +4,9 @@ const { CARDS, FACTIONS, TYPES, KEYWORDS, COLLECTIBLE, equipLimit } = AL_CARDS;
 const { validateDeck, buildStarterDeck, MODES, RARITY_MAX, DECK_SIZE, ALLY_MAX, MAIN_FACTIONS } = AL_DECK;
 
 const $ = (s) => document.querySelector(s);
+// 일러스트가 있는 카드 (tools/import_art.py 가 shared/art.js 를 만든다)
+const ART = new Set((window.AL_ART && window.AL_ART.ids) || []);
+const artVar = (id) => (ART.has(id) ? `--art:url('art/${id}.webp');` : '');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RARITY_ORDER = { R: 0, SR: 1, SSR: 2, UR: 3 };
 
@@ -74,7 +77,7 @@ function cardHTML(cardId, { extra = '', cls = '', attrs = '', cost } = {}) {
     ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">운용 ${c.op}</span><span class="hp">♥ ${c.hp}</span></div>`
     : c.kind === 'equip' ? `<div class="cstats"><span class="atk">⚔ +${c.atk}</span><span class="acts">장착 시</span><span class="hp">♥ +${c.hp}</span></div>` : '';
   const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
-  return `<div class="card r-${c.rarity} ${cls}" style="--fc:${f ? f.color : '#666'}" data-card="${c.id}" ${attrs}>
+  return `<div class="card r-${c.rarity} ${ART.has(c.id) ? 'has-art' : ''} ${cls}" style="--fc:${f ? f.color : '#666'};${artVar(c.id)}" data-card="${c.id}" ${attrs}>
     <div class="cost ${costCls}">${cost === undefined ? c.cost : cost}</div>
     ${c.gp ? `<div class="gp">${c.gp}점</div>` : ''}
     <div class="cname">${esc(c.name)}</div>
@@ -338,6 +341,7 @@ function unitHTML(u, { mine, targets }) {
   const a = mine && myTurn() ? g.actions[u.uid] : null;
   const ready = a && (a.canMove || a.targets.length);
   const cls = ['unit',
+    ART.has(u.cardId) ? 'has-art' : '',
     u.kw.includes('방벽') ? 'shielded' : '',
     u.stunned ? 'stunned' : '',
     ready ? 'ready' : '',
@@ -347,7 +351,7 @@ function unitHTML(u, { mine, targets }) {
   ].join(' ');
   const state = u.stunned ? '💫 행동 불능' : u.summoned && !u.kw.includes('기습') ? '출격 대기'
     : u.maxAttacks > 1 && u.attacks > 0 && u.attacks < u.maxAttacks ? `공격 ${u.attacks}/${u.maxAttacks}` : '';
-  return `<div class="${cls}" data-ref="${u.uid}" data-flip="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color}">
+  return `<div class="${cls}" data-ref="${u.uid}" data-flip="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color};${artVar(u.cardId)}">
     <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
     <div class="uname">${esc(u.name)}</div>
     <div class="ukw">${u.kw.join(' ')}</div>
@@ -377,7 +381,7 @@ function laneItems(label, units, { mine, gaps, targets, flag, pending }) {
     if (u === 'F') out.push({ key: 'flag', html: flagHTML(flag, targets) });
     else if (u === 'P') {
       const c = CARDS[pending.cardId];
-      out.push({ key: 'pending', html: `<div class="unit pending" id="pending" data-card="${c.id}" style="--fc:${FACTIONS[c.faction].color}">
+      out.push({ key: 'pending', html: `<div class="unit pending ${ART.has(c.id) ? 'has-art' : ''}" id="pending" data-card="${c.id}" style="--fc:${FACTIONS[c.faction].color};${artVar(c.id)}">
         <div class="utype">${TYPES[c.type].icon} ${TYPES[c.type].name}</div><div class="uname">${esc(c.name)}</div>
         <div class="ucost">대상 선택</div><div class="atk">${c.atk}</div><div class="hp">${c.hp}</div></div>` });
     } else out.push({ key: u.uid, html: unitHTML(u, { mine, targets }) });
@@ -1054,6 +1058,8 @@ function leaveGame() {
 socket.on('state', () => { if (G() && G().winner === null) delete $('#result').dataset.hidden; });
 
 // ───────── 규칙 페이지 ─────────
+const CREDIT = '비영리 팬게임입니다. 「벽람항로(Azur Lane)」의 캐릭터·명칭·일러스트의 권리는 Manjuu · Yongshi · Yostar에 있습니다. 권리자의 요청이 있으면 즉시 내리겠습니다.';
+document.querySelector('#screen-lobby .lobby').insertAdjacentHTML('afterend', `<p class="credit">${CREDIT}</p>`);
 $('#rules-body').innerHTML = `
 <h2>목표</h2><p>상대 기함의 내구도(25)를 0으로 만들면 승리합니다.</p>
 <h2>보드</h2>
@@ -1095,6 +1101,7 @@ ${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
 카드나 함선 위에 마우스를 <b>1초</b> 올려 두면(휴대폰은 길게 누르면) 자세한 정보가 뜹니다.</p>
 <h2>진영</h2>
 ${Object.values(FACTIONS).map((f) => `<p><b style="color:${f.color}">${f.name}</b> <span class="small">${f.tier === 'main' ? '메인' : '서브'}</span>: ${f.desc}</p>`).join('')}
+<h2>저작권</h2><p class="small">${CREDIT}</p>
 `;
 
 showScreen('lobby');

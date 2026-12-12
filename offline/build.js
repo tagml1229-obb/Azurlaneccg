@@ -18,6 +18,7 @@ ${src}
 const scripts = [
   read('shared/cards.js'),
   read('shared/deck.js'),
+  read('shared/art.js'),
   wrapModule(read('server/engine.js'), 'AL_ENGINE', { '../shared/cards': 'AL_CARDS' }),
   wrapModule(read('server/ai.js'), 'AL_AI', { './engine': 'AL_ENGINE', '../shared/cards': 'AL_CARDS' }),
   read('offline/local-server.js'),
@@ -39,4 +40,9 @@ html = html.replace('</body>', () => `${scripts.map((s) => `<script>\n${s}\n</sc
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 const out = path.join(root, 'dist', 'offline.html');
 fs.writeFileSync(out, html);
+// 일러스트는 html 옆 art/ 폴더로 복사 (아티팩트에는 같은 경로로 함께 올린다)
+const artSrc = path.join(root, 'public', 'art');
+const artOut = path.join(root, 'dist', 'art');
+fs.rmSync(artOut, { recursive: true, force: true });
+if (fs.existsSync(artSrc)) fs.cpSync(artSrc, artOut, { recursive: true });
 console.log(`생성: ${path.relative(root, out)} (${(html.length / 1024).toFixed(0)} KB)`);
