@@ -307,6 +307,30 @@ io.on('connection', (socket) => {
   });
 });
 
+// ───────── 접속 현황 ─────────
+let peakOnline = 0;
+const startedAt = Date.now();
+function stats() {
+  let pvp = 0, ai = 0;
+  for (const r of rooms.values()) {
+    if (!r.game || r.game.winner !== null) continue;
+    if (r.practice || r.seats.some((x) => x.bot)) ai++; else pvp++;
+  }
+  const online = io.engine.clientsCount;
+  peakOnline = Math.max(peakOnline, online);
+  const q = quickRoom && rooms.get(quickRoom);
+  return { online, pvpGames: pvp, aiGames: ai, quickWaiting: q && !q.game ? 1 : 0, peakOnline, uptimeMin: Math.round((Date.now() - startedAt) / 60000) };
+}
+app.get('/stats', (_req, res) => res.json(stats()));
+// 바뀌었을 때만 모두에게 알린다 (2초마다 확인)
+let lastStats = '';
+setInterval(() => {
+  const st = stats();
+  const key = JSON.stringify([st.online, st.pvpGames, st.aiGames, st.quickWaiting]);
+  if (key !== lastStats) { lastStats = key; io.emit('stats', st); }
+}, 2000);
+io.on('connection', (socket) => socket.emit('stats', stats()));
+
 server.listen(PORT, () => {
   console.log(`벽람항로 CCG 서버: http://localhost:${PORT}`);
 });

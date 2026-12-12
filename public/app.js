@@ -134,6 +134,13 @@ socket.on('connect', () => {
     });
   }
 });
+// 접속 현황 (서버판에서만 옴)
+socket.on('stats', (st) => {
+  const el = $('#online');
+  if (!el) return;
+  el.innerHTML = `<i></i><span>접속 <b>${st.online}</b>명 · 대전 <b>${st.pvpGames}</b>판 · AI 연습 <b>${st.aiGames}</b>판${st.quickWaiting ? ' · <span class="q">빠른 대전 상대 기다리는 중</span>' : ''}</span>`;
+  el.classList.remove('hidden');
+});
 socket.on('disconnect', () => { $('#conn').textContent = '연결 끊김 — 재접속 중…'; $('#conn').className = 'conn bad'; });
 
 socket.on('state', (st) => {
