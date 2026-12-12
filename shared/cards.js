@@ -213,7 +213,7 @@
   // 이글 유니온
   E('eq_eu_127twin', '127mm 연장 양용포 Mk12', 'eu', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
   E('eq_eu_533quint', '533mm 5연장 어뢰 Mk17', 'eu', 'R', 2, DD, 3, 0);
-  E('eq_eu_152triple', '시제형 152mm 3연장포', 'eu', 'R', 2, CL, 2, 1);
+  E('eq_eu_152triple', '152mm 3연장 주포 Mk16', 'eu', 'R', 2, CL, 2, 1);
   E('eq_eu_406triple', '406mm 3연장 주포 Mk6', 'eu', 'SR', 3, BB, 3, 2);
   E('eq_eu_hellcat', 'F6F 헬캣', 'eu', 'SR', 2, CV, 2, 1, { kw: ['방공'] });
   E('eq_eu_avenger', 'TBF 어벤저', 'eu', 'SR', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 2)] }, text: '장착: 무작위 적 함선 하나에 2 피해.' });
@@ -223,7 +223,7 @@
   // 로열 네이비
   E('eq_rn_533quad', '533mm 4연장 어뢰', 'rn', 'R', 3, DD, 2, 1, { kw: ['기습'] });
   E('eq_rn_113twin', '113mm 연장 고사포', 'rn', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
-  E('eq_rn_152triple', '152mm 3연장 주포 Mk XXIII', 'rn', 'R', 2, CL, 2, 1);
+  E('eq_rn_152triple', '시제형 152mm 3연장포', 'rn', 'R', 2, CL, 2, 1);
   E('eq_rn_381twin', '381mm 연장 주포', 'rn', 'SR', 3, BB, 3, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
   E('eq_rn_swordfish', '소드피시', 'rn', 'R', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 1)] }, text: '장착: 무작위 적 함선 하나에 1 피해.' });
   E('eq_rn_firefly', '파이어플라이', 'rn', 'SR', 3, CV, 2, 2, { kw: ['방공'] });

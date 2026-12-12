@@ -164,6 +164,12 @@ def main():
         except Exception as e:  # 깨진 파일 등
             unknown.append(f"{f.relative_to(SRC)} (읽기 실패: {e})")
 
+    # 원본이 없어진(이름이 바뀐) 카드의 변환본은 지운다
+    removed = []
+    for p in OUT.glob('*.webp'):
+        if p.stem not in seen:
+            p.unlink()
+            removed.append(p.stem)
     have = sorted(p.stem for p in OUT.glob('*.webp') if p.stem in {c['id'] for c in cards})
     (ROOT / 'shared' / 'art.js').write_text(
         "// 자동 생성: python3 tools/import_art.py — 일러스트가 있는 카드 id 목록\n"
@@ -196,6 +202,8 @@ def main():
     print(f'변환 {len(done)}장, 그대로 {skipped}장, 일러스트 있는 카드 {len(have)} / {len(cards)}장')
     for d in done:
         print('  ✓', d)
+    if removed:
+        print('원본이 없어져 지운 일러스트:', ', '.join(removed))
     if dup:
         print('같은 카드에 이미지가 여러 개 (첫 번째만 사용):')
         for d in dup:
