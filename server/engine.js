@@ -348,6 +348,17 @@ class Game {
         break;
       }
       case 'dmg': for (const t of targets()) this.damage(t, val(e.v)); break;
+      case 'dmgOverflow': { // 함선에 피해를 주고, 체력을 넘는 만큼은 적 기함에 (방벽에 막히면 넘치지 않음)
+        const flag = this.parseRef(`f${1 - p}`);
+        const ts = ships(targets());
+        if (!ts.length) { this.damage(flag, val(e.v)); break; }
+        for (const t of ts) {
+          const before = Math.max(0, t.hp);
+          const over = this.damage(t, val(e.v)) ? val(e.v) - before : 0;
+          if (over > 0) { this.addLog(`남는 피해 ${over}이(가) 적 기함으로!`); this.damage(flag, over); }
+        }
+        break;
+      }
       case 'stun':
         for (const t of ships(targets())) { t.stunned = true; this.addLog(`${t.name} 행동 불능!`); }
         break;

@@ -49,6 +49,7 @@ function effectValue(e, self) {
   const num = (x) => (x === 'selfAtk' ? (self ? self.atk : 3) : x);
   switch (e.type) {
     case 'dmg': v = num(e.v) * 0.8 * spread(e.to, -1); break;
+    case 'dmgOverflow': v = num(e.v) * 0.85; break; // 함선 제거 + 남는 피해는 기함으로
     case 'dmgRand': v = ((e.min + e.max) / 2) * 0.8 * spread(e.to, -1); break;
     case 'heal': v = Math.min(e.v, 6) * (e.to === 'ownFlagship' ? 0.45 : 0.35) * (e.to === 'ownFlagship' ? 1 : spread(e.to)); break;
     case 'buff': {

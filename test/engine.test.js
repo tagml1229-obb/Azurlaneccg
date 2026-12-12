@@ -109,7 +109,7 @@ console.log('✓ 기함 좌우 배치');
   const pl = g.players[0];
   pl.fuel = 20;
   const give = (id) => { const h = { id: `h${g.seq++}`, cardId: id }; pl.hand.push(h); return h; };
-  const dd = g.makeUnit('nu_gremyashchy', 0); // 노스 유니언 구축함 1/3 (서브 진영 함선)
+  const dd = g.makeUnit('nu_gremyashchy', 0); // 노스 유니온 구축함 1/3 (서브 진영 함선)
   const cl = g.makeUnit('mb_leipzig', 0);
   pl.rear.push(dd, cl);
   const torp = give('eq_rn_533quad'); // 구축함 전용 2/1 기습
@@ -121,7 +121,7 @@ console.log('✓ 기함 좌우 배치');
   assert.ok(!g.canAttack(0, dd) || g.canAttack(0, dd) === '연료가 부족합니다.', '기습 부여로 출격 턴에도 행동 가능');
   // 장비는 한 척에 1개: 어뢰를 낀 구축함에는 더 못 낌
   assert.ok(!g.cardTargets(0, CARDS.eq_rn_toolbox).includes(dd.uid), '장비 1칸');
-  // 부여 효과: 수리 도구(턴 종료 시 1 회복)를 순양함에 장착 (공용 장비)
+  // 부여 효과: 응급수리키트(턴 종료 시 1 회복)를 순양함에 장착 (공용 장비)
   g.apply(0, { type: 'play', handId: give('eq_rn_toolbox').id, target: cl.uid });
   cl.hp -= 2;
   const before = cl.hp;
@@ -160,6 +160,24 @@ console.log('✓ 장비 (함종 제한, 스탯/키워드/효과 부여, 한 척�
   assert.ok(!plain.stunned, '자기 턴이 끝나면 행동 불능 해제');
 }
 console.log('✓ 연격 / 방벽 / 정밀 / 행동 불능');
+
+// 나가토: 적 함선에 6 피해, 남는 피해는 적 기함으로 / 방벽에 막히면 넘치지 않음 / 적 함선이 없으면 기함에 6
+{
+  const g = setup();
+  const pl = g.players[0]; pl.fuel = 30;
+  const give = () => { const h = { id: `h${g.seq++}`, cardId: 'se_nagato', costMod: 0 }; pl.hand.push(h); return h; };
+  const t = g.makeUnit('mb_z1', 1); t.hp = t.maxHp = 2; t.kw = []; g.players[1].rear.push(t);
+  const hp0 = g.players[1].hp;
+  g.apply(0, { type: 'play', handId: give().id, pos: 0, target: t.uid });
+  assert.strictEqual(g.players[1].hp, hp0 - 4, '남는 피해 4가 기함으로');
+  const s2 = g.makeUnit('mb_z1', 1); s2.hp = s2.maxHp = 2; s2.kw = ['방벽']; g.players[1].rear.push(s2);
+  g.apply(0, { type: 'play', handId: give().id, pos: 0, target: s2.uid });
+  assert.strictEqual(g.players[1].hp, hp0 - 4, '방벽에 막히면 넘치지 않음');
+  g.players[1].rear = [];
+  g.apply(0, { type: 'play', handId: give().id, pos: 0 });
+  assert.strictEqual(g.players[1].hp, hp0 - 10, '적 함선이 없으면 기함에 6');
+}
+console.log('✓ 나가토 (남는 피해는 적 기함으로)');
 
 // 4) 무작위 대전 퍼징
 // 멀리건: 교체한 장수만큼 새로 뽑고, 둘 다 끝나야 1턴 시작, 그 전에는 다른 행동 불가

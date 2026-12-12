@@ -24,12 +24,12 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const FACTIONS = {
     // tier 'main': 메인·동맹 모두 가능 / 'sub': 동맹으로만 사용 가능
-    eu: { name: '이글 유니언', tier: 'main', color: '#3d7be0', desc: '램프(연료 펌핑), 수비적' },
+    eu: { name: '이글 유니온', tier: 'main', color: '#3d7be0', desc: '램프(연료 펌핑), 수비적' },
     rn: { name: '로열 네이비', tier: 'main', color: '#c9a640', desc: '명령, 대응 위주' },
     mb: { name: '메탈 블러드', tier: 'main', color: '#b03a3a', desc: '미드레인지, 밸런스' },
     se: { name: '사쿠라 엠파이어', tier: 'main', color: '#e07aa8', desc: '어그로' },
     sd: { name: '사르데냐 엠파이어', tier: 'sub', color: '#3ba36b', desc: '특이한 효과' },
-    nu: { name: '노스 유니언', tier: 'sub', color: '#8fb8d8', desc: '안티 어그로' },
+    nu: { name: '노스 유니온', tier: 'sub', color: '#8fb8d8', desc: '안티 어그로' },
     ir: { name: '아이리스 리브레', tier: 'sub', color: '#9b7be0', desc: '메인 진영 보조' },
     vi: { name: '비시아 성좌', tier: 'sub', color: '#6b6b8a', desc: '자해, 낮은 체력일 때 이득' },
   };
@@ -82,9 +82,9 @@
   const stun = (to) => ({ type: 'stun', to });
   const grant = (to, kw) => ({ type: 'kw', to, kw });
 
-  // ───────── 이글 유니언: 램프, 수비, 방공 ─────────
+  // ───────── 이글 유니온: 램프, 수비, 방공 ─────────
   S('eu_benson', '벤슨', 'eu', 'R', 'DD', 1, 1, 3, 1, { kw: ['엄호'] });
-  S('eu_laffey', '래피', 'eu', 'SR', 'DD', 2, 2, 3, 1, { on: { damaged: [buff('self', 1, 0)] }, text: '피격 시: 살아남으면 공격력 +1.' });
+  S('eu_laffey', '라피', 'eu', 'SR', 'DD', 2, 2, 3, 1, { on: { damaged: [buff('self', 1, 0)] }, text: '피격 시: 살아남으면 공격력 +1.' });
   S('eu_cleveland', '클리블랜드', 'eu', 'R', 'CL', 2, 2, 2, 1, { kw: ['방공'], target: 'friendlyShip', on: { deploy: [grant('target', '방공')] }, text: '출격: 다른 아군 함선 하나에 방공을 부여한다.' });
   S('eu_helena', '헬레나', 'eu', 'SR', 'CL', 3, 2, 4, 1, { gp: 5, on: { deploy: [{ type: 'maxFuel', v: 1 }] }, text: '출격: 최대 연료 +1.' });
   S('eu_baltimore', '볼티모어', 'eu', 'R', 'CL', 4, 3, 6, 1, { kw: ['엄호'] });
@@ -126,7 +126,7 @@
   S('mb_hipper', '아드미랄 히퍼', 'mb', 'R', 'CL', 4, 3, 4, 1, { kw: ['엄호'] });
   S('mb_prinz', '프린츠 오이겐', 'mb', 'SSR', 'CL', 5, 3, 6, 1, { gp: 5, kw: ['엄호', '방공'] });
   S('mb_scharnhorst', '샤른호르스트', 'mb', 'SR', 'BB', 5, 4, 3, 2, { kw: ['기습'] });
-  S('mb_gneisenau', '그나이제나우', 'mb', 'R', 'BB', 5, 3, 5, 2, { on: { kill: [heal('self', 3)] }, text: '적 함선을 격침시키면: 체력 3 회복.' });
+  S('mb_gneisenau', '브륀힐드', 'mb', 'R', 'BB', 5, 3, 5, 2, { on: { kill: [heal('self', 3)] }, text: '적 함선을 격침시키면: 체력 3 회복.' });
   S('mb_tirpitz', '티르피츠', 'mb', 'SSR', 'BB', 6, 4, 5, 2, { gp: 5, kw: ['엄호'], on: { damaged: [buff('self', 1, 0)] }, text: '피격 시: 살아남으면 공격력 +1.' });
   S('mb_bismarck', '비스마르크', 'mb', 'UR', 'BB', 7, 6, 7, 2, { gp: 20, target: 'enemyShip', on: { deploy: [dmg('target', 3)], kill: [buff('self', 1, 1)] }, text: '출격: 적 함선 하나에 3 피해.\n적 함선을 격침시키면: +1/+1.' });
   S('mb_zeppelin', '그라프 체펠린', 'mb', 'SSR', 'CV', 6, 3, 4, 2, { gp: 10, on: { deploy: [dmg('enemyShips', 1)] }, text: '출격: 모든 적 함선에 1 피해.' });
@@ -136,15 +136,15 @@
   T('mb_rheinubung', '라인 연습 작전', 'mb', 'SR', 5, { effects: [buff('friendlyShips', 1, 1)], text: '아군 함선 모두 +1/+1.' });
 
   // ───────── 사쿠라 엠파이어: 어그로, 돌입, 기함 피해 ─────────
-  S('se_mutsuki', '무츠키', 'se', 'R', 'DD', 1, 2, 2, 1, { on: { deploy: [{ type: 'advance', to: 'self' }] }, text: '출격: 가능하면 즉시 전선으로 돌입한다.' });
+  S('se_mutsuki', '히비키', 'se', 'R', 'DD', 1, 2, 2, 1, { on: { deploy: [{ type: 'advance', to: 'self' }] }, text: '출격: 가능하면 즉시 전선으로 돌입한다.' });
   S('se_yukikaze', '유키카제', 'se', 'SR', 'DD', 1, 1, 2, 1, { kw: ['방벽'] });
   S('se_kagero', '카게로', 'se', 'R', 'DD', 2, 3, 2, 1, { kw: ['기습'] });
   S('se_ayanami', '아야나미', 'se', 'SR', 'DD', 3, 3, 3, 1, { kw: ['기습', '연격'] });
   S('se_atago', '아타고', 'se', 'R', 'CL', 3, 4, 4, 1, { on: { deploy: [{ type: 'advance', to: 'self' }] }, text: '출격: 가능하면 즉시 전선으로 돌입한다.' });
   S('se_takao', '타카오', 'se', 'SR', 'CL', 3, 3, 4, 1, { on: { deploy: [dmg('enemyFlagship', 2)] }, text: '출격: 적 기함에 2 피해.' });
   S('se_kirishima', '키리시마', 'se', 'R', 'BB', 4, 4, 4, 1, {});
-  S('se_kongo', '콩고', 'se', 'SR', 'BB', 5, 4, 5, 2, { on: { attack: [dmg('enemyFlagship', 1)] }, text: '공격 시: 적 기함에 1 피해.' });
-  S('se_nagato', '나가토', 'se', 'UR', 'BB', 6, 6, 5, 2, { gp: 20, on: { deploy: [dmg('enemyFlagship', 4)] }, text: '출격: 적 기함에 4 피해.' });
+  S('se_kongo', '콘고', 'se', 'SR', 'BB', 5, 4, 5, 2, { on: { attack: [dmg('enemyFlagship', 1)] }, text: '공격 시: 적 기함에 1 피해.' });
+  S('se_nagato', '나가토', 'se', 'UR', 'BB', 6, 6, 5, 2, { gp: 20, target: 'enemyShip', on: { deploy: [{ type: 'dmgOverflow', to: 'target', v: 6 }] }, text: '출격: 적 함선 하나에 6 피해. 남는 피해는 적 기함에 준다. (적 함선이 없으면 적 기함에 6 피해)' });
   S('se_shokaku', '쇼카쿠', 'se', 'R', 'CV', 4, 3, 4, 2, { on: { attack: [dmg('randomEnemyAny', 1)] }, text: '공격 시: 무작위 적(함선 또는 기함)에 1 피해.' });
   S('se_akagi', '아카기', 'se', 'SSR', 'CV', 5, 4, 3, 1, { gp: 10, kw: ['기습'] });
   S('se_kaga', '카가', 'se', 'SR', 'CV', 5, 4, 5, 2, { on: { deploy: [dmg('enemyFlagship', 2)] }, text: '출격: 적 기함에 2 피해.' });
@@ -155,9 +155,9 @@
 
   // ───────── 사르데냐 엠파이어: 특이한 효과 ─────────
   S('sd_carabiniere', '카라비니에레', 'sd', 'R', 'DD', 1, 1, 1, 1, { target: 'anyShip', on: { deploy: [{ type: 'swap', to: 'target' }] }, text: '출격: 함선 하나의 공격력과 체력을 맞바꾼다.' });
-  S('sd_soldato', '솔다토', 'sd', 'R', 'DD', 2, 2, 2, 1, { on: { death: [{ type: 'summon', card: 'sd_mas', n: 1 }] }, text: '격침 시: 1/1 MAS 어뢰정을 후방에 소환한다.' });
+  S('sd_soldato', '리베치오', 'sd', 'R', 'DD', 2, 2, 2, 1, { on: { death: [{ type: 'summon', card: 'sd_mas', n: 1 }] }, text: '격침 시: 1/1 MAS 어뢰정을 후방에 소환한다.' });
   S('sd_trento', '트렌토', 'sd', 'R', 'CL', 2, 1, 4, 1, { on: { damaged: [dmg('randomEnemyShip', 1)] }, text: '피격 시: 무작위 적 함선 하나에 1 피해.' });
-  S('sd_zara', '자라', 'sd', 'R', 'CL', 3, 3, 3, 1, { on: { death: [dmg('randomEnemyShip', 3)] }, text: '격침 시: 무작위 적 함선 하나에 3 피해.' });
+  S('sd_zara', '차라', 'sd', 'R', 'CL', 3, 3, 3, 1, { on: { death: [dmg('randomEnemyShip', 3)] }, text: '격침 시: 무작위 적 함선 하나에 3 피해.' });
   S('sd_pola', '폴라', 'sd', 'SR', 'CL', 3, 2, 4, 1, { on: { death: [draw(2)] }, text: '격침 시: 카드 2장을 뽑는다.' });
   S('sd_cavour', '콘테 디 카보우르', 'sd', 'R', 'BB', 4, 3, 5, 2, { on: { deploy: [draw(2, 'both')] }, text: '출격: 양쪽 플레이어가 카드 2장씩 뽑는다.' });
   S('sd_littorio', '리토리오', 'sd', 'SR', 'BB', 6, 5, 5, 2, { on: { deploy: [{ type: 'destroy', to: 'randomOtherShip' }] }, text: '출격: 이 함선을 제외한 무작위 함선 하나(양측)를 격침한다.' });
@@ -168,13 +168,13 @@
   T('sd_recall', '귀환 명령', 'sd', 'R', 2, { target: 'anyShip', effects: [{ type: 'bounce', to: 'target' }], text: '함선 하나를 주인의 손으로 되돌린다.' });
   T('sd_gamble', '도박 포격', 'sd', 'R', 1, { effects: [{ type: 'dmgRand', to: 'randomEnemyAny', min: 1, max: 4 }], text: '무작위 적 함선 또는 적 기함에 1~4 피해.' });
 
-  // ───────── 노스 유니언: 안티 어그로, 결빙(행동 불능) ─────────
-  S('nu_gremyashchy', '그레먀시', 'nu', 'R', 'DD', 1, 1, 2, 1, { kw: ['엄호'] });
+  // ───────── 노스 유니온: 안티 어그로, 결빙(행동 불능) ─────────
+  S('nu_gremyashchy', '그리먀시', 'nu', 'R', 'DD', 1, 1, 2, 1, { kw: ['엄호'] });
   S('nu_tashkent', '타슈켄트', 'nu', 'SR', 'DD', 2, 2, 2, 1, { target: 'enemyShip', on: { deploy: [stun('target')] }, text: '출격: 적 함선 하나를 행동 불능으로 만든다.' });
   S('nu_kirov', '키로프', 'nu', 'R', 'CL', 2, 1, 4, 1, { kw: ['방공'], on: { damaged: [heal('ownFlagship', 1)] }, text: '피격 시: 아군 기함 내구도 1 회복.' });
   S('nu_avrora', '아브로라', 'nu', 'R', 'CL', 3, 2, 4, 1, { on: { deploy: [heal('ownFlagship', 3)] }, text: '출격: 아군 기함 내구도 3 회복.' });
   S('nu_chapayev', '차파예프', 'nu', 'SR', 'CL', 4, 3, 5, 1, { kw: ['엄호', '방공'] });
-  S('nu_gangut', '간구트', 'nu', 'SR', 'BB', 5, 3, 6, 2, { kw: ['엄호'], on: { damaged: [stun('randomEnemyShip')] }, text: '피격 시: 무작위 적 함선 하나를 행동 불능으로 만든다.' });
+  S('nu_gangut', '강구트', 'nu', 'SR', 'BB', 5, 3, 6, 2, { kw: ['엄호'], on: { damaged: [stun('randomEnemyShip')] }, text: '피격 시: 무작위 적 함선 하나를 행동 불능으로 만든다.' });
   S('nu_rossiya', '소비에츠카야 로시야', 'nu', 'SSR', 'BB', 6, 4, 7, 2, { gp: 5, on: { turnEnd: [heal('ownFlagship', 2)] }, text: '내 턴 종료 시: 아군 기함 내구도 2 회복.' });
   S('nu_belorussiya', '소비에츠카야 벨로루시야', 'nu', 'UR', 'BB', 8, 6, 8, 2, { gp: 20, kw: ['엄호'], on: { deploy: [dmg('enemyShips', 2)] }, text: '출격: 모든 적 함선에 2 피해.' });
   T('nu_frost', '서리', 'nu', 'R', 1, { target: 'enemyShip', effects: [stun('target'), buff('target', -1, 0)], text: '적 함선 하나를 행동 불능으로 만들고 공격력 -1.' });
@@ -183,11 +183,11 @@
   T('nu_icebreak', '쇄빙 보급', 'nu', 'R', 3, { effects: [heal('ownFlagship', 5), draw(1)], text: '아군 기함 내구도 5 회복. 카드 1장을 뽑는다.' });
 
   // ───────── 아이리스 리브레: 보조, 버프, 운용 코스트 ─────────
-  S('ir_fantasque', '르 판타스크', 'ir', 'R', 'DD', 1, 1, 2, 1, { target: 'friendlyShip', on: { deploy: [buff('target', 1, 0)] }, text: '출격: 다른 아군 함선 하나에 +1/+0.' });
+  S('ir_fantasque', '로피니아트르', 'ir', 'R', 'DD', 1, 1, 2, 1, { target: 'friendlyShip', on: { deploy: [buff('target', 1, 0)] }, text: '출격: 다른 아군 함선 하나에 +1/+0.' });
   S('ir_triomphant', '르 트리옹팡', 'ir', 'R', 'DD', 2, 2, 2, 1, { target: 'friendlyShip', on: { deploy: [buff('target', 1, 1)] }, text: '출격: 다른 아군 함선 하나에 +1/+1.' });
   S('ir_bertin', '에밀 베르탱', 'ir', 'R', 'CL', 3, 2, 3, 1, { kw: ['방공'], on: { deploy: [buff('otherFriendlyShips', 0, 1)] }, text: '출격: 다른 아군 함선 모두 +0/+1.' });
   S('ir_jeanne', '잔 다르크', 'ir', 'SR', 'CL', 3, 2, 3, 1, { on: { turnEnd: [buff('randomOtherFriendlyShip', 1, 1)] }, text: '내 턴 종료 시: 무작위 다른 아군 함선 하나에 +1/+1.' });
-  S('ir_lorraine', '로렌', 'ir', 'R', 'BB', 4, 3, 5, 2, { target: 'friendlyShip', on: { deploy: [{ type: 'op', to: 'target', v: -1 }] }, text: '출격: 다른 아군 함선 하나의 운용 코스트 -1.' });
+  S('ir_lorraine', '리옹', 'ir', 'R', 'BB', 4, 3, 5, 2, { target: 'friendlyShip', on: { deploy: [{ type: 'op', to: 'target', v: -1 }] }, text: '출격: 다른 아군 함선 하나의 운용 코스트 -1.' });
   S('ir_bearn', '베아른', 'ir', 'SR', 'CV', 4, 2, 4, 2, { on: { allyDeploy: [buff('trigger', 1, 0)] }, text: '다른 아군 함선이 출격할 때마다: 그 함선에 +1/+0.' });
   S('ir_richelieu', '리슐리외', 'ir', 'SSR', 'BB', 6, 4, 6, 2, { gp: 10, on: { deploy: [buff('otherFriendlyShips', 1, 1)] }, text: '출격: 다른 아군 함선 모두 +1/+1.' });
   S('ir_gascogne', '가스코뉴', 'ir', 'UR', 'BB', 5, 3, 5, 2, { gp: 15, kw: ['엄호'], on: { turnStart: [buff('otherFriendlyShips', 1, 0)] }, text: '내 턴 시작 시: 다른 아군 함선 모두 +1/+0.' });
@@ -197,10 +197,10 @@
 
   // ───────── 비시아 성좌: 자해, 낮은 체력일 때 이득 ─────────
   S('vi_maille', '마이예 브레제', 'vi', 'R', 'DD', 1, 2, 2, 1, { on: { deploy: [dmg('ownFlagship', 2)] }, text: '출격: 아군 기함에 2 피해.' });
-  S('vi_mogador', '모가도르', 'vi', 'R', 'DD', 2, 2, 2, 1, { on: { deploy: [lowHp([buff('self', 2, 1), grant('self', '기습')])] }, text: '출격: 아군 기함 내구도가 12 이하면 +2/+1, 기습을 얻는다.' });
+  S('vi_mogador', '보클랭', 'vi', 'R', 'DD', 2, 2, 2, 1, { on: { deploy: [lowHp([buff('self', 2, 1), grant('self', '기습')])] }, text: '출격: 아군 기함 내구도가 12 이하면 +2/+1, 기습을 얻는다.' });
   S('vi_malin', '르 말랭', 'vi', 'SR', 'DD', 2, 3, 2, 1, { kw: ['기습'], on: { deploy: [dmg('ownFlagship', 2)] }, text: '출격: 아군 기함에 2 피해.' });
   S('vi_galissonniere', '라 갈리소니에르', 'vi', 'R', 'CL', 3, 3, 3, 1, { on: { deploy: [lowHp([buff('self', 2, 2)])] }, text: '출격: 아군 기함 내구도가 12 이하면 +2/+2.' });
-  S('vi_montcalm', '몽칼름', 'vi', 'SR', 'CL', 3, 2, 3, 1, { on: { deploy: [dmg('ownFlagship', 3), draw(2)] }, text: '출격: 아군 기함에 3 피해. 카드 2장을 뽑는다.' });
+  S('vi_montcalm', '마르세예즈', 'vi', 'SR', 'CL', 3, 2, 3, 1, { on: { deploy: [dmg('ownFlagship', 3), draw(2)] }, text: '출격: 아군 기함에 3 피해. 카드 2장을 뽑는다.' });
   S('vi_algerie', '알제리', 'vi', 'SSR', 'CL', 4, 4, 4, 1, { gp: 5, on: { turnStart: [dmg('ownFlagship', 1), { type: 'fuel', v: 1 }] }, text: '내 턴 시작 시: 아군 기함에 1 피해, 연료 1을 얻는다.' });
   S('vi_dunkerque', '됭케르크', 'vi', 'SR', 'BB', 5, 5, 4, 2, { on: { deploy: [lowHp([grant('self', '기습'), grant('self', '정밀')])] }, text: '출격: 아군 기함 내구도가 12 이하면 기습과 정밀을 얻는다.' });
   S('vi_jeanbart', '장 바르', 'vi', 'UR', 'BB', 6, 6, 5, 2, { gp: 20, on: { deploy: [dmg('ownFlagship', 4), lowHp([dmg('enemyShips', 3)])] }, text: '출격: 아군 기함에 4 피해. 그 후 아군 기함 내구도가 12 이하면 모든 적 함선에 3 피해.' });
@@ -210,10 +210,10 @@
   T('vi_last', '최후의 일격', 'vi', 'SSR', 4, { gp: 5, target: 'enemyShip', effects: [lowHp([{ type: 'destroy', to: 'target' }], [dmg('target', 4)])], text: '적 함선 하나에 4 피해. 아군 기함 내구도가 12 이하면 대신 격침한다.' });
 
   // ═════════ 장비 ═════════
-  // 이글 유니언
+  // 이글 유니온
   E('eq_eu_127twin', '127mm 연장 양용포 Mk12', 'eu', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
   E('eq_eu_533quint', '533mm 5연장 어뢰 Mk17', 'eu', 'R', 2, DD, 3, 0);
-  E('eq_eu_152triple', '152mm 3연장 주포 Mk16', 'eu', 'R', 2, CL, 2, 1);
+  E('eq_eu_152triple', '시제형 152mm 3연장포', 'eu', 'R', 2, CL, 2, 1);
   E('eq_eu_406triple', '406mm 3연장 주포 Mk6', 'eu', 'SR', 3, BB, 3, 2);
   E('eq_eu_hellcat', 'F6F 헬캣', 'eu', 'SR', 2, CV, 2, 1, { kw: ['방공'] });
   E('eq_eu_avenger', 'TBF 어벤저', 'eu', 'SR', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 2)] }, text: '장착: 무작위 적 함선 하나에 2 피해.' });
@@ -222,13 +222,13 @@
 
   // 로열 네이비
   E('eq_rn_533quad', '533mm 4연장 어뢰', 'rn', 'R', 3, DD, 2, 1, { kw: ['기습'] });
-  E('eq_rn_113twin', '113mm 연장 양용포', 'rn', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
+  E('eq_rn_113twin', '113mm 연장 고사포', 'rn', 'R', 1, LIGHT, 1, 1, { kw: ['방공'] });
   E('eq_rn_152triple', '152mm 3연장 주포 Mk XXIII', 'rn', 'R', 2, CL, 2, 1);
   E('eq_rn_381twin', '381mm 연장 주포', 'rn', 'SR', 3, BB, 3, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
-  E('eq_rn_swordfish', '페어리 소드피시', 'rn', 'R', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 1)] }, text: '장착: 무작위 적 함선 하나에 1 피해.' });
-  E('eq_rn_firefly', '페어리 파이어플라이', 'rn', 'SR', 3, CV, 2, 2, { kw: ['방공'] });
-  E('eq_rn_type281', '281형 레이더', 'rn', 'SR', 1, null, 0, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
-  E('eq_rn_toolbox', '수리 도구', 'rn', 'R', 1, null, 0, 2, { on: { turnEnd: [heal('self', 1)] }, text: '부여: 내 턴 종료 시 이 함선의 체력 1 회복.' });
+  E('eq_rn_swordfish', '소드피시', 'rn', 'R', 2, CV, 2, 0, { on: { equip: [dmg('randomEnemyShip', 1)] }, text: '장착: 무작위 적 함선 하나에 1 피해.' });
+  E('eq_rn_firefly', '파이어플라이', 'rn', 'SR', 3, CV, 2, 2, { kw: ['방공'] });
+  E('eq_rn_type281', '대공 레이더', 'rn', 'SR', 1, null, 0, 1, { on: { equip: [draw(1)] }, text: '장착: 카드 1장을 뽑는다.' });
+  E('eq_rn_toolbox', '응급수리키트', 'rn', 'R', 1, null, 0, 2, { on: { turnEnd: [heal('self', 1)] }, text: '부여: 내 턴 종료 시 이 함선의 체력 1 회복.' });
 
   // 메탈 블러드
   E('eq_mb_128twin', '128mm SK C/41 연장 양용포', 'mb', 'R', 2, LIGHT, 1, 2, { kw: ['방공'] });
@@ -237,7 +237,7 @@
   E('eq_mb_380twin', '380mm SK C/34 연장 주포', 'mb', 'SR', 3, BB, 3, 2);
   E('eq_mb_me155', 'Me-155A 함상전투기', 'mb', 'R', 2, CV, 2, 1);
   E('eq_mb_ju87', 'Ju-87C 슈투카', 'mb', 'SSR', 3, CV, 3, 0, { gp: 5, on: { equip: [dmg('randomEnemyShip', 2)] }, text: '장착: 무작위 적 함선 하나에 2 피해.' });
-  E('eq_mb_37twin', '37mm SK C/30 연장 기관포', 'mb', 'R', 1, null, 0, 1, { kw: ['방공'] });
+  E('eq_mb_37twin', '37mm 기관포', 'mb', 'R', 1, null, 0, 1, { kw: ['방공'] });
   E('eq_mb_armor', '크루프 강화 장갑판', 'mb', 'SR', 2, null, 0, 3, { kw: ['엄호'] });
 
   // 사쿠라 엠파이어
@@ -255,7 +255,7 @@
   E('eq_sd_381triple', '381mm 3연장 주포 Model 1934', 'sd', 'SR', 3, BB, 2, 2, { on: { equip: [{ type: 'swap', to: 'randomEnemyShip' }] }, text: '장착: 무작위 적 함선 하나의 공격력과 체력을 맞바꾼다.' });
   E('eq_sd_re2001', 'Re.2001 OR 함상전투기', 'sd', 'R', 2, CV, 2, 1);
 
-  // 노스 유니언 (서브)
+  // 노스 유니온 (서브)
   E('eq_nu_130twin', '130mm B-2LM 연장 주포', 'nu', 'R', 1, DD, 1, 2);
   E('eq_nu_152triple', '152mm B-38 3연장 주포', 'nu', 'SR', 2, CL, 1, 2, { kw: ['엄호'] });
   E('eq_nu_406triple', '406mm B-37 3연장 주포', 'nu', 'SR', 3, BB, 2, 3);
