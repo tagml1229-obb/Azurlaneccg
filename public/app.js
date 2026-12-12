@@ -68,24 +68,53 @@ function showScreen(name) {
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => showScreen(b.dataset.nav)));
 
 const SHORT_TYPE = { DD: '구축', CL: '순양', BB: '전함', CV: '항모' };
+// 직접 그린 작은 아이콘 (이모티콘 대신)
+const svg = (body, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const HULL = '<path d="M1.5 14.5h21l-3.2 4.5H4.7z"/>';
+const ICON = {
+  DD: svg(`${HULL}<path d="M8 11h5v3.5H8z"/><path d="M14 8.5h2.2v6H14z"/>`),
+  CL: svg(`${HULL}<path d="M4.5 11.5h4v3h-4zM15.5 11.5h4v3h-4z"/><path d="M10 8h4v6.5h-4z"/>`),
+  BB: svg(`${HULL}<path d="M3.5 11.5h4v3h-4zM16.5 11.5h4v3h-4z"/><path d="M9.5 4.5h5v10h-5z"/><path d="M8.5 8h7v2h-7z"/>`),
+  CV: svg('<path d="M1 12.5h22v2H1z"/><path d="M3 14.5h18l-2.5 4.5h-13z"/><path d="M16 8.5h3v4h-3z"/><path d="M5 10.6l4-1 4 1-4 .6z"/>'),
+  tactic: svg('<path d="M10.2 3h3.6l-.6 11h-2.4z"/><circle cx="12" cy="18.5" r="2"/>'),
+  counter: svg('<path d="M12 2.5l8 3v5.5c0 5-3.4 8.8-8 10.5C7.4 19.8 4 16 4 11V5.5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10.8 7h2.4l-.3 6h-1.8z"/><circle cx="12" cy="16" r="1.4"/>'),
+  equip: svg('<circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10.6 1.8h2.8l.5 3.1 2.2.9 2.5-1.8 2 2-1.8 2.5.9 2.2 3.1.5v2.8l-3.1.5-.9 2.2 1.8 2.5-2 2-2.5-1.8-2.2.9-.5 3.1h-2.8l-.5-3.1-2.2-.9-2.5 1.8-2-2 1.8-2.5-.9-2.2-3.1-.5v-2.8l3.1-.5.9-2.2-1.8-2.5 2-2 2.5 1.8 2.2-.9z" fill="none" stroke="currentColor" stroke-width="1.6"/>'),
+  엄호: svg('<path d="M12 1.8l8.5 3.2v6c0 5.4-3.6 9.4-8.5 11.2C7.1 20.4 3.5 16.4 3.5 11V5z"/>'),
+  보호: svg('<path d="M12 2.5l8 3v5.5c0 5-3.4 8.8-8 10.5C7.4 19.8 4 16 4 11V5.5z" fill="none" stroke="currentColor" stroke-width="2.4"/>'),
+  방공: svg('<path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0v5l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-4.5z"/>'),
+  방벽: svg('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".7"/>'),
+  기습: svg('<path d="M13.5 1.5L4 14h6.5l-1.5 8.5L19 9.5h-6.5z"/>'),
+  연격: svg('<path d="M3 5l7 7-7 7M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3"/>'),
+  정밀: svg('<circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M11 1h2v6h-2zM11 17h2v6h-2zM1 11h6v2H1zM17 11h6v2h-6z"/><circle cx="12" cy="12" r="1.8"/>'),
+  stun: svg('<path d="M11 1h2v22h-2z"/><path d="M11 1h2v22h-2z" transform="rotate(60 12 12)"/><path d="M11 1h2v22h-2z" transform="rotate(-60 12 12)"/>'),
+  sleep: svg('<path d="M4 4h8v2l-5 6h5v2H4v-2l5-6H4zM14 12h6v1.6l-3.6 4.4H20V20h-6v-1.6l3.6-4.4H14z"/>'),
+  gear: '',
+};
+ICON.gear = ICON.equip;
+const KW_ORDER = ['엄호', '방공', '방벽', '기습', '연격', '정밀'];
+
+// 카드: 위 띠(코스트·운용·이름) / 큰 그림(아래쪽에 공격력·함종·체력) / 아래 설명 칸
 function cardHTML(cardId, { extra = '', cls = '', attrs = '', cost } = {}) {
   const c = CARDS[cardId];
   const f = FACTIONS[c.faction];
   const costCls = cost === undefined || cost === c.cost ? '' : cost < c.cost ? 'cheaper' : 'pricier';
-  // 아래쪽 가운데: 진영(작게) / 함종 또는 카드 종류
-  const kind = c.kind === 'ship' ? TYPES[c.type].name
+  const typeName = c.kind === 'ship' ? TYPES[c.type].name
     : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? `${c.types ? c.types.map((t) => SHORT_TYPE[t]).join('·') : '공용'} 장비` : '대응';
-  const stat = (v, k) => `<span class="cst ${k}">${v}</span>`;
-  const left = c.kind === 'ship' ? stat(c.atk, 'atk') : c.kind === 'equip' ? stat(`+${c.atk}`, 'atk') : '<span class="cst-empty"></span>';
-  const right = c.kind === 'ship' ? stat(c.hp, 'hp') : c.kind === 'equip' ? stat(`+${c.hp}`, 'hp') : '<span class="cst-empty"></span>';
-  const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
+  const centerIcon = c.kind === 'ship' ? ICON[c.type] : ICON[c.kind];
+  const badges = c.kind === 'ship'
+    ? `<span class="cb atk">${c.atk}</span><span class="cb typ" title="${typeName}">${centerIcon}</span><span class="cb hp">${c.hp}</span>`
+    : c.kind === 'equip'
+      ? `<span class="cb atk">+${c.atk}</span><span class="cb typ" title="${typeName}">${centerIcon}</span><span class="cb hp">+${c.hp}</span>`
+      : `<span class="cb typ" title="${typeName}">${centerIcon}</span>`;
+  const kws = c.kw || [];
+  const kwLine = kws.length ? `<div class="ckw">${kws.map((k) => `<span>${ICON[k] || ''}${k}</span>`).join('')}${c.kind === 'equip' ? '<span class="muted">부여</span>' : ''}</div>` : '';
   return `<div class="card r-${c.rarity} k-${c.kind} ${ART.has(c.id) ? 'has-art' : ''} ${cls}" style="--fc:${f ? f.color : '#666'};${artVar(c.id)}" data-card="${c.id}" ${attrs}>
-    <div class="cost ${costCls}" title="${c.kind === 'ship' ? '출격 비용' : '비용'}">${cost === undefined ? c.cost : cost}</div>
-    ${c.kind === 'ship' ? `<div class="op" title="운용 코스트 (이동·공격)">${c.op}</div>` : ''}
-    <div class="cname">${esc(c.name)}</div>
-    ${kwLine ? `<div class="ckw">${kwLine}</div>` : ''}
-    <div class="ctext">${esc(c.text || '')}</div>
-    <div class="cfoot">${left}<div class="cid"><span class="cfac">${f ? f.name : ''}</span><span class="ctyp">${kind}</span></div>${right}</div>
+    <div class="chead">
+      <div class="ccost ${costCls}" title="${c.kind === 'ship' ? '출격 비용 / 운용 코스트' : '비용'}">${cost === undefined ? c.cost : cost}${c.kind === 'ship' ? `<sub title="운용 코스트">${c.op}</sub>` : ''}</div>
+      <div class="cname">${esc(c.name)}</div>
+    </div>
+    <div class="cart">${ART.has(c.id) ? '' : `<div class="cart-ph">${centerIcon}</div>`}<div class="cbadges">${badges}</div></div>
+    <div class="cbody">${kwLine}<div class="ctext">${esc(c.text || '')}</div><div class="cfoot"><span class="cfac">${f ? f.name : ''}</span> · ${typeName}</div></div>
     ${extra}
   </div>`;
 }
@@ -395,7 +424,7 @@ function fuelHTML(p) {
   return `<div class="fuel" title="연료">⛽ ${p.fuel}/${p.maxFuel} ${cells.join('')}</div>`;
 }
 
-function unitHTML(u, { mine, targets }) {
+function unitHTML(u, { mine, targets, covered }) {
   const g = G();
   const c = CARDS[u.cardId];
   const a = mine && myTurn() ? g.actions[u.uid] : null;
@@ -409,24 +438,38 @@ function unitHTML(u, { mine, targets }) {
     sel && sel.kind === 'unit' && sel.uid === u.uid ? 'sel' : '',
     targets.has(u.uid) ? 'targetable' : '',
   ].join(' ');
-  const state = u.stunned ? '💫 행동 불능' : u.summoned && !u.kw.includes('기습') ? '출격 대기'
-    : u.maxAttacks > 1 && u.attacks > 0 && u.attacks < u.maxAttacks ? `공격 ${u.attacks}/${u.maxAttacks}` : '';
+  // 오른쪽 작은 아이콘: 키워드, 보호받는 중, 장비, 상태
+  const icons = [];
+  for (const k of KW_ORDER) if (u.kw.includes(k)) icons.push(`<i class="ki k-${k}" title="${k}: ${esc(KEYWORDS[k])}">${ICON[k]}${k === '연격' && u.attacks ? `<b>${u.attacks}/${u.maxAttacks}</b>` : ''}</i>`);
+  if (covered) icons.push(`<i class="ki k-보호" title="엄호를 받는 중: 옆의 엄호 함선을 먼저 격침해야 공격할 수 있음">${ICON.보호}</i>`);
+  if (u.equips.length) icons.push(`<i class="ki k-equip" title="${esc(u.equips.map((id) => CARDS[id].name).join(', '))}">${ICON.gear}</i>`);
+  if (u.stunned) icons.push(`<i class="ki k-stun" title="행동 불능">${ICON.stun}</i>`);
+  else if (u.summoned && !u.kw.includes('기습')) icons.push(`<i class="ki k-sleep" title="이번 턴에 출격 (행동 불가)">${ICON.sleep}</i>`);
   return `<div class="${cls}" data-ref="${u.uid}" data-flip="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color};${artVar(u.cardId)}">
-    <div class="utype">${TYPES[u.type].name}</div>
-    <div class="uname">${esc(u.name)}</div>
-    <div class="ukw">${u.kw.join(' ')}</div>
-    ${u.equips.length ? `<div class="ueq">${u.equips.map(() => '⚙').join('')}</div>` : ''}
-    <div class="ucost">${state || `운용 ${u.op}`}</div>
-    <div class="atk ${u.atk > c.atk ? 'buffed' : ''}">${u.atk}</div>
-    <div class="hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</div>
+    <div class="uhead"><span class="uop" title="운용 코스트">${u.op}</span><span class="uname">${esc(u.name)}</span></div>
+    ${ART.has(u.cardId) ? '' : `<div class="uph">${ICON[u.type]}</div>`}
+    <div class="ukis">${icons.join('')}</div>
+    <div class="ubadges"><span class="cb atk ${u.atk > c.atk ? 'buffed' : u.atk < c.atk ? 'nerfed' : ''}">${u.atk}</span><span class="cb typ" title="${TYPES[u.type].name}">${ICON[u.type]}</span><span class="cb hp ${u.hp < u.maxHp ? 'hurt' : u.maxHp > c.hp ? 'buffed' : ''}">${u.hp}</span></div>
   </div>`;
 }
 
-function flagHTML(pIdx, targets) {
+function flagHTML(pIdx, targets, covered) {
   const p = G().players[pIdx];
   const low = p.hp <= G().rules.LOW_HP;
-  return `<div class="flag ${targets.has('f' + pIdx) ? 'targetable' : ''}" data-ref="f${pIdx}" data-flip="f${pIdx}">
-    <div class="ficon">🚩</div><div class="fhp ${low ? 'low' : ''}">${p.hp}</div><div class="flabel">기함</div></div>`;
+  return `<div class="flag ${targets.has('f' + pIdx) ? 'targetable' : ''}" data-ref="f${pIdx}" data-flip="f${pIdx}" style="--fc:${p.color || '#f2c14e'}">
+    <div class="flabel">기함</div><div class="fhp ${low ? 'low' : ''}">${p.hp}</div>
+    ${covered ? `<div class="ukis"><i class="ki k-보호" title="엄호를 받는 중">${ICON.보호}</i></div>` : ''}</div>`;
+}
+
+// 엄호 판정 (엔진과 같은 규칙): 엄호 함선 양옆(기함 포함)은 보호받는다. 엄호 함선끼리는 서로 지키지 않는다.
+function coveredSet(items) {
+  const isCover = (x) => x && x !== 'F' && x !== 'P' && x.kw.includes('엄호');
+  const out = new Set();
+  items.forEach((x, i) => {
+    if (x === 'P' || isCover(x)) return;
+    if (isCover(items[i - 1]) || isCover(items[i + 1])) out.add(x === 'F' ? 'F' : x.uid);
+  });
+  return out;
 }
 
 // 줄 하나의 내용물: [{ key, html }]. 같은 key의 요소는 다시 만들지 않고 재사용한다 (그래야 움직임이 이어진다).
@@ -436,15 +479,17 @@ function laneItems(label, units, { mine, gaps, targets, flag, pending }) {
   if (flag !== undefined) items.splice(G().players[flag].flagPos, 0, 'F');
   if (pending) items.splice(pending.pos, 0, 'P');
   const out = [{ key: 'label', html: `<div class="lane-label">${label}</div>` }];
+  const cov = coveredSet(items.filter((x) => x !== 'P'));
   items.forEach((u, i) => {
     if (gaps) out.push({ key: `gap${i}`, html: `<div class="gap" data-pos="${i}"></div>` });
-    if (u === 'F') out.push({ key: 'flag', html: flagHTML(flag, targets) });
+    if (u === 'F') out.push({ key: 'flag', html: flagHTML(flag, targets, cov.has('F')) });
     else if (u === 'P') {
       const c = CARDS[pending.cardId];
       out.push({ key: 'pending', html: `<div class="unit pending ${ART.has(c.id) ? 'has-art' : ''}" id="pending" data-card="${c.id}" style="--fc:${FACTIONS[c.faction].color};${artVar(c.id)}">
-        <div class="utype">${TYPES[c.type].name}</div><div class="uname">${esc(c.name)}</div>
-        <div class="ucost">대상 선택</div><div class="atk">${c.atk}</div><div class="hp">${c.hp}</div></div>` });
-    } else out.push({ key: u.uid, html: unitHTML(u, { mine, targets }) });
+        <div class="uhead"><span class="uop">${c.op}</span><span class="uname">${esc(c.name)}</span></div>
+        ${ART.has(c.id) ? '' : `<div class="uph">${ICON[c.type]}</div>`}
+        <div class="ubadges"><span class="cb atk">${c.atk}</span><span class="cb typ">${ICON[c.type]}</span><span class="cb hp">${c.hp}</span></div></div>` });
+    } else out.push({ key: u.uid, html: unitHTML(u, { mine, targets, covered: cov.has(u.uid) }) });
   });
   if (gaps) out.push({ key: `gap${items.length}`, html: `<div class="gap" data-pos="${items.length}"></div>` });
   return out;
@@ -1100,7 +1145,7 @@ function cardDetailHTML(c, unit, h) {
     row('상태', st.join(', ') || '대기');
   }
   const kws = new Set([...(c.kw || []), ...((unit && unit.kw) || [])]);
-  const kwRows = [...kws].map((k) => `<p><b>${k}</b>: ${KEYWORDS[k]}</p>`).join('');
+  const kwRows = [...kws].map((k) => `<p><b>${ICON[k] || ''}${k}</b>: ${KEYWORDS[k]}</p>`).join('');
   return `<table class="cv-table">${rows.join('')}</table>
     ${c.text ? `<div class="cv-text">${esc(c.text)}</div>` : ''}${kwRows ? `<div class="cv-kw">${kwRows}</div>` : ''}`;
 }
@@ -1153,7 +1198,8 @@ $('#rules-body').innerHTML = `
 <b>공격 시</b>: 공격할 때(피해 전) · <b>적 함선을 격침시키면</b>: 공격으로 격침했을 때 · <b>내가 명령을 쓸 때마다</b> · <b>다른 아군 함선이 출격할 때마다</b> · <b>내 턴 시작/종료 시</b>.<br>
 <b>행동 불능</b>이 된 함선은 이동·공격할 수 없고, 주인의 턴이 끝나면 풀립니다. 일부 카드는 손패의 다른 카드 비용을 바꿉니다(손패의 비용 숫자가 초록/빨강으로 표시).</p>
 <h2>키워드</h2>
-${Object.entries(KEYWORDS).map(([k, v]) => `<p><b>${k}</b>: ${v}</p>`).join('')}
+${Object.entries(KEYWORDS).map(([k, v]) => `<p><b class="kwi">${ICON[k] || ''}${k}</b>: ${v}</p>`).join('')}
+<p><b class="kwi">${ICON.보호}보호</b>: 옆에 엄호 함선이 있어 지금은 공격받지 않는 함선·기함에 붙는 표시입니다. <b class="kwi">${ICON.stun}행동 불능</b> <b class="kwi">${ICON.sleep}출격 대기</b> <b class="kwi">${ICON.gear}장비</b></p>
 <h2>덱</h2>
 <p>40장. UR 1장, SSR 2장, SR 3장, R 4장까지. 메인 진영 + 동맹 진영(최대 12장).
 메인 진영으로는 <b>메인 진영</b>(이글 유니온, 로열 네이비, 사쿠라 엠파이어, 메탈 블러드)만 고를 수 있고, 동맹 진영은 메인·서브 아무거나 고를 수 있습니다. 기본 모드는 제네시스 점수 합 100점 이하, 무제한 모드는 점수 제한이 없습니다.</p>
