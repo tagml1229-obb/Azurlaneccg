@@ -283,16 +283,25 @@ label input, label select { color: var(--text); font-size: 14px; }
   .hoverinfo .hi-card { width: 170px; }
 }
 
-/* 일러스트: 카드·함선 배경으로 깔고, 글씨가 보이게 아래쪽을 어둡게 */
+/* 일러스트: 위쪽은 그림, 아래쪽은 어두운 설명 칸 (하스스톤처럼) */
+.card { --pad: 8px; }
+.hand .card, .dragcard { --pad: 6px; }
+.card.big { --pad: 14px; }
 .card.has-art {
   background:
-    linear-gradient(180deg, rgba(10,18,34,.55) 0%, rgba(10,18,34,.05) 18%, rgba(10,18,34,.15) 38%, rgba(10,18,34,.88) 58%, #0b1528 75%),
-    var(--art) center 8% / cover no-repeat, #0e1a30;
+    linear-gradient(180deg, rgba(10,18,34,.85) 0%, rgba(10,18,34,.55) 20%, rgba(10,18,34,0) 34%, rgba(10,18,34,0) 55%, rgba(9,16,30,.95) 72%),
+    var(--art) center 0 / cover no-repeat, #0e1a30;
 }
 .card.has-art .cname, .card.has-art .ctype, .card.has-art .gp { text-shadow: 0 1px 3px #000, 0 0 6px #000; }
-.card.has-art .ckw { margin-top: auto; text-shadow: 0 1px 3px #000; }
-.card.has-art .ctext { flex: none; text-shadow: 0 1px 2px #000; }
 .card.has-art .ctype span:last-child { color: #c9d6ee; }
+.card.has-art .ctype { margin-bottom: auto; }
+.card.has-art .ckw, .card.has-art .ctext, .card.has-art .cstats { background: rgba(9,16,30,.93); margin: 0 calc(-1 * var(--pad)); padding: 2px var(--pad); }
+.card.has-art .ckw { padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
+.card.has-art .ckw + .ctext { padding-top: 0; }
+.card.has-art .ctext { flex: none; }
+.card.has-art .ctext:empty { display: none; }
+.card.has-art .ctype + .ctext { padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
+.card.has-art .cstats { margin-bottom: calc(-1 * var(--pad)); padding-bottom: var(--pad); border-radius: 0 0 8px 8px; }
 .unit.has-art {
   background:
     linear-gradient(180deg, rgba(10,18,34,.75) 0%, rgba(10,18,34,.1) 30%, rgba(10,18,34,.1) 55%, rgba(10,18,34,.9) 85%),

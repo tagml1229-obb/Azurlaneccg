@@ -38,8 +38,8 @@ npm start          # http://localhost:3000
 1. GitHub 저장소 페이지에서 **Add file → Upload files**로 이미지를 `art/` 폴더에 올립니다 (한 번에 100장까지, 하위 폴더 가능).
    파일 이름은 카드 이름 그대로 (`엔터프라이즈.png`, `프린츠 오이겐.jpg`) 또는 카드 id (`eu_enterprise.png`). 형식·크기 자유.
    어떤 카드가 남았는지는 [`art/카드목록.md`](art/카드목록.md) 체크리스트에서 봅니다.
-2. `python3 tools/import_art.py` (Python + Pillow 필요) → 원본을 세로 3:4로 위쪽(얼굴) 기준으로 잘라 360px webp로 줄여
-   `public/art/<id>.webp`에 저장하고, `shared/art.js`(일러스트 있는 카드 목록)와 체크리스트를 새로 만듭니다. 이름을 못 맞춘 파일은 목록으로 알려 줍니다.
+2. `python3 tools/import_art.py` (Python + Pillow 필요) → 원본을 세로 3:4로 잘라 360px webp로 줄여
+   `public/art/<id>.webp`에 저장합니다. 투명 배경 함선 그림은 얼굴(선택: `pip install "opencv-python-headless<5"`, 애니메이션 얼굴 인식 lbpcascade_animeface 사용) 또는 윤곽 위쪽을 기준으로 상반신을 잘라 냅니다. 그리고 `shared/art.js`(일러스트 있는 카드 목록)와 체크리스트를 새로 만듭니다. 이름을 못 맞춘 파일은 목록으로 알려 줍니다.
 3. 일러스트가 있는 카드는 카드·함선 칸 배경으로 표시되고, 없는 카드는 기존 디자인 그대로입니다.
 
 ## 밸런스 도구
