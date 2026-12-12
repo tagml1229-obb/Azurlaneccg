@@ -67,24 +67,26 @@ function showScreen(name) {
 }
 document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => showScreen(b.dataset.nav)));
 
+const SHORT_TYPE = { DD: '구축', CL: '순양', BB: '전함', CV: '항모' };
 function cardHTML(cardId, { extra = '', cls = '', attrs = '', cost } = {}) {
   const c = CARDS[cardId];
-  const costCls = cost === undefined || cost === c.cost ? '' : cost < c.cost ? 'cheaper' : 'pricier';
   const f = FACTIONS[c.faction];
-  const kind = c.kind === 'ship' ? `${TYPES[c.type].icon} ${TYPES[c.type].name}`
-    : c.kind === 'tactic' ? '📜 명령' : c.kind === 'equip' ? `⚙ 장비 · ${equipLimit(c)}` : '🔒 대응';
-  const stats = c.kind === 'ship'
-    ? `<div class="cstats"><span class="atk">⚔ ${c.atk}</span><span class="acts">운용 ${c.op}</span><span class="hp">♥ ${c.hp}</span></div>`
-    : c.kind === 'equip' ? `<div class="cstats"><span class="atk">⚔ +${c.atk}</span><span class="acts">장착 시</span><span class="hp">♥ +${c.hp}</span></div>` : '';
+  const costCls = cost === undefined || cost === c.cost ? '' : cost < c.cost ? 'cheaper' : 'pricier';
+  // 아래쪽 가운데: 진영(작게) / 함종 또는 카드 종류
+  const kind = c.kind === 'ship' ? TYPES[c.type].name
+    : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? `${c.types ? c.types.map((t) => SHORT_TYPE[t]).join('·') : '공용'} 장비` : '대응';
+  const stat = (v, k) => `<span class="cst ${k}">${v}</span>`;
+  const left = c.kind === 'ship' ? stat(c.atk, 'atk') : c.kind === 'equip' ? stat(`+${c.atk}`, 'atk') : '<span class="cst-empty"></span>';
+  const right = c.kind === 'ship' ? stat(c.hp, 'hp') : c.kind === 'equip' ? stat(`+${c.hp}`, 'hp') : '<span class="cst-empty"></span>';
   const kwLine = c.kind === 'equip' && c.kw.length ? `${c.kw.join(' · ')} 부여` : (c.kw || []).join(' · ');
-  return `<div class="card r-${c.rarity} ${ART.has(c.id) ? 'has-art' : ''} ${cls}" style="--fc:${f ? f.color : '#666'};${artVar(c.id)}" data-card="${c.id}" ${attrs}>
-    <div class="cost ${costCls}">${cost === undefined ? c.cost : cost}</div>
-    ${c.gp ? `<div class="gp">${c.gp}점</div>` : ''}
+  return `<div class="card r-${c.rarity} k-${c.kind} ${ART.has(c.id) ? 'has-art' : ''} ${cls}" style="--fc:${f ? f.color : '#666'};${artVar(c.id)}" data-card="${c.id}" ${attrs}>
+    <div class="cost ${costCls}" title="${c.kind === 'ship' ? '출격 비용' : '비용'}">${cost === undefined ? c.cost : cost}</div>
+    ${c.kind === 'ship' ? `<div class="op" title="운용 코스트 (이동·공격)">${c.op}</div>` : ''}
     <div class="cname">${esc(c.name)}</div>
-    <div class="ctype"><span>${kind}</span><span>${f ? f.name : ''} · ${c.rarity}</span></div>
     ${kwLine ? `<div class="ckw">${kwLine}</div>` : ''}
     <div class="ctext">${esc(c.text || '')}</div>
-    ${stats}${extra}
+    <div class="cfoot">${left}<div class="cid"><span class="cfac">${f ? f.name : ''}</span><span class="ctyp">${kind}</span></div>${right}</div>
+    ${extra}
   </div>`;
 }
 
@@ -241,7 +243,7 @@ function renderDeckContents() {
   $('#de-errors').innerHTML = v.ok ? '✓ 기본 모드 사용 가능' : v.errors.map(esc).join('<br>') + (unl.ok ? '<br><span style="color:var(--gold)">무제한 모드는 사용 가능</span>' : '');
   $('#de-list').innerHTML = ids.map((id) => {
     const c = CARDS[id];
-    return `<div class="deck-row" data-card="${id}" style="--fc:${FACTIONS[c.faction].color}"><span class="c">${c.cost}</span><span class="n">${esc(c.name)} <span class="small">${c.rarity}${c.gp ? ` · ${c.gp}점` : ''}</span></span><span class="x">×${editing.cards[id]}</span></div>`;
+    return `<div class="deck-row" data-card="${id}" style="--fc:${FACTIONS[c.faction].color}"><span class="c">${c.cost}</span><span class="n">${esc(c.name)}</span><span class="x">×${editing.cards[id]}</span></div>`;
   }).join('');
 }
 function changeCount(id, d) {
@@ -250,9 +252,67 @@ function changeCount(id, d) {
   if (n) editing.cards[id] = n; else delete editing.cards[id];
   renderCollection(); renderDeckContents();
 }
-$('#de-cards').addEventListener('click', (e) => { const el = e.target.closest('[data-card]'); if (el) changeCount(el.dataset.card, 1); });
-$('#de-cards').addEventListener('contextmenu', (e) => { const el = e.target.closest('[data-card]'); if (el) { e.preventDefault(); changeCount(el.dataset.card, -1); } });
+// 덱 편집: 카드를 덱 칸으로 끌어 놓으면 추가, 왼쪽 클릭은 상세 정보(제네시스 점수 포함), 우클릭은 빼기
+let deDrag = null;
+$('#de-cards').addEventListener('click', (e) => {
+  if (deDrag && deDrag.done) { deDrag = null; return; }
+  const el = e.target.closest('[data-card]');
+  if (!el) return;
+  if (hoverEl === el) return hideInfo();
+  hideInfo(); hoverEl = el; showInfo(el);
+});
+$('#de-cards').addEventListener('dblclick', (e) => { const el = e.target.closest('[data-card]'); if (el) { hideInfo(); changeCount(el.dataset.card, 1); } });
+$('#de-cards').addEventListener('contextmenu', (e) => { const el = e.target.closest('[data-card]'); if (el) { e.preventDefault(); hideInfo(); changeCount(el.dataset.card, -1); } });
 $('#de-list').addEventListener('click', (e) => { const el = e.target.closest('[data-card]'); if (el) changeCount(el.dataset.card, -1); });
+document.addEventListener('click', (e) => {
+  if ($('#screen-decks').classList.contains('active') && !e.target.closest('#de-cards')) hideInfo();
+});
+$('#de-cards').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const el = e.target.closest('[data-card]');
+  if (el) deDrag = { el, id: el.dataset.card, x0: e.clientX, y0: e.clientY };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!deDrag || deDrag.done) return;
+  if (!deDrag.ghost) {
+    if (Math.hypot(e.clientX - deDrag.x0, e.clientY - deDrag.y0) < 7) return;
+    hideInfo();
+    const r = deDrag.el.getBoundingClientRect();
+    deDrag.w = r.width; deDrag.h = r.height;
+    deDrag.ghost = nodeFrom(cardHTML(deDrag.id, { cls: 'dragcard' }));
+    deDrag.ghost.style.width = `${r.width}px`;
+    document.body.appendChild(deDrag.ghost);
+    deDrag.el.classList.add('drag-src');
+  }
+  const over = inside($('.deck-contents').getBoundingClientRect(), e.clientX, e.clientY);
+  $('.deck-contents').classList.toggle('drop-target', over);
+  deDrag.ghost.classList.toggle('will-play', over);
+  deDrag.ghost.style.transform = `translate(${e.clientX - deDrag.w / 2}px, ${e.clientY - deDrag.h * 0.4}px) rotate(${Math.max(-8, Math.min(8, (e.clientX - deDrag.x0) / 40))}deg) scale(.85)`;
+});
+document.addEventListener('pointerup', (e) => {
+  if (!deDrag || deDrag.done) { if (deDrag && !deDrag.ghost) deDrag = null; return; }
+  const d = deDrag;
+  if (!d.ghost) { deDrag = null; return; } // 그냥 클릭
+  d.done = true; // 이어지는 click은 무시
+  setTimeout(() => { if (deDrag === d) deDrag = null; }, 0);
+  const deck = $('.deck-contents');
+  deck.classList.remove('drop-target');
+  d.el.classList.remove('drag-src');
+  const gh = d.ghost;
+  if (inside(deck.getBoundingClientRect(), e.clientX, e.clientY)) {
+    const before = editing.cards[d.id] || 0;
+    changeCount(d.id, 1);
+    if ((editing.cards[d.id] || 0) === before) toast(`${CARDS[d.id].rarity} 카드는 ${RARITY_MAX[CARDS[d.id].rarity]}장까지 넣을 수 있습니다.`);
+    const row = document.querySelector(`#de-list [data-card="${d.id}"]`);
+    if (row) { row.scrollIntoView({ block: 'nearest' }); row.animate([{ background: 'rgba(242,193,78,.5)' }, { background: 'rgba(0,0,0,.2)' }], { duration: 600 }); }
+    gh.animate([{ opacity: 1 }, { opacity: 0, transform: gh.style.transform + ' scale(.6)' }], { duration: 180 }).finished.then(() => gh.remove(), () => gh.remove());
+  } else {
+    const r = d.el.getBoundingClientRect();
+    gh.style.transition = 'transform .22s ease-out';
+    gh.style.transform = `translate(${r.left}px, ${r.top}px)`;
+    setTimeout(() => gh.remove(), 230);
+  }
+});
 $('#de-name').addEventListener('input', (e) => { editing.name = e.target.value; $('#de-title').textContent = editing.name; });
 $('#de-filter').addEventListener('change', renderCollection);
 $('#de-kind').addEventListener('change', renderCollection);
@@ -352,7 +412,7 @@ function unitHTML(u, { mine, targets }) {
   const state = u.stunned ? '💫 행동 불능' : u.summoned && !u.kw.includes('기습') ? '출격 대기'
     : u.maxAttacks > 1 && u.attacks > 0 && u.attacks < u.maxAttacks ? `공격 ${u.attacks}/${u.maxAttacks}` : '';
   return `<div class="${cls}" data-ref="${u.uid}" data-flip="${u.uid}" data-card="${u.cardId}" style="--fc:${FACTIONS[c.faction].color};${artVar(u.cardId)}">
-    <div class="utype">${TYPES[u.type].icon} ${TYPES[u.type].name}</div>
+    <div class="utype">${TYPES[u.type].name}</div>
     <div class="uname">${esc(u.name)}</div>
     <div class="ukw">${u.kw.join(' ')}</div>
     ${u.equips.length ? `<div class="ueq">${u.equips.map(() => '⚙').join('')}</div>` : ''}
@@ -382,7 +442,7 @@ function laneItems(label, units, { mine, gaps, targets, flag, pending }) {
     else if (u === 'P') {
       const c = CARDS[pending.cardId];
       out.push({ key: 'pending', html: `<div class="unit pending ${ART.has(c.id) ? 'has-art' : ''}" id="pending" data-card="${c.id}" style="--fc:${FACTIONS[c.faction].color};${artVar(c.id)}">
-        <div class="utype">${TYPES[c.type].icon} ${TYPES[c.type].name}</div><div class="uname">${esc(c.name)}</div>
+        <div class="utype">${TYPES[c.type].name}</div><div class="uname">${esc(c.name)}</div>
         <div class="ucost">대상 선택</div><div class="atk">${c.atk}</div><div class="hp">${c.hp}</div></div>` });
     } else out.push({ key: u.uid, html: unitHTML(u, { mine, targets }) });
   });
@@ -980,16 +1040,17 @@ document.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse')
 document.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') hideInfo(); });
 
 function showInfo(el) {
-  const g = G();
-  if (!g || !el.isConnected) return;
+  const g = $('#screen-game').classList.contains('active') ? G() : null;
+  if (!el.isConnected) return;
   const c = CARDS[el.dataset.card];
   if (!c) return;
-  const unit = el.dataset.ref && findUnitView(el.dataset.ref);
-  const h = el.dataset.hand && g.hand.find((x) => x.id === el.dataset.hand);
+  const unit = g && el.dataset.ref && findUnitView(el.dataset.ref);
+  const h = g && el.dataset.hand && g.hand.find((x) => x.id === el.dataset.hand);
   const box = $('#hoverinfo');
   const owner = unit ? (unit.owner === g.you ? '아군 함선' : '적 함선') : h ? '손패' : '';
+  const inDeck = editing && $('#screen-decks').classList.contains('active') ? `덱에 ${editing.cards[c.id] || 0} / ${RARITY_MAX[c.rarity]}장` : '';
   box.innerHTML = `<div class="hi-card">${cardHTML(c.id, { cls: 'big', cost: h ? h.cost : undefined })}</div>
-    <div class="hi-info"><h3>${esc(c.name)} <span class="small">${owner}</span></h3>${cardDetailHTML(c, unit, h)}
+    <div class="hi-info"><h3>${esc(c.name)} <span class="small">${owner || inDeck}</span></h3>${cardDetailHTML(c, unit, h)}
     ${h && myTurn() && !h.playable ? `<p class="cv-err">${esc(h.err || '')}</p>` : ''}</div>`;
   box.classList.remove('hidden');
   const r = el.getBoundingClientRect();
@@ -1016,7 +1077,8 @@ function cardDetailHTML(c, unit, h) {
   const f = FACTIONS[c.faction];
   row('종류', c.kind === 'ship' ? `함선 · ${TYPES[c.type].name}` : c.kind === 'tactic' ? '명령' : c.kind === 'equip' ? '장비' : '대응');
   if (f) row('진영', `${f.name} (${f.tier === 'main' ? '메인' : '서브'})`);
-  row('희귀도', c.rarity + (c.gp ? ` · 제네시스 ${c.gp}점` : ''));
+  row('등급', `${c.rarity} <span class="muted">(덱에 ${RARITY_MAX[c.rarity]}장까지)</span>`);
+  row('제네시스 점수', c.gp ? `<b>${c.gp}점</b>` : '0점');
   row(c.kind === 'ship' ? '출격 비용' : '비용', `연료 ${h && h.cost !== c.cost ? `<b>${h.cost}</b> <span class="muted">(원래 ${c.cost})</span>` : c.cost}`);
   if (c.kind === 'ship') {
     row('공격력 / 체력', unit ? `<b>${unit.atk}</b> / <b>${unit.hp}</b> <span class="muted">(카드 ${c.atk} / ${c.hp}, 최대 체력 ${unit.maxHp})</span>` : `${c.atk} / ${c.hp}`);

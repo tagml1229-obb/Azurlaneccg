@@ -89,16 +89,21 @@ label input, label select { color: var(--text); font-size: 14px; }
   user-select: none;
 }
 .card.r-SR { --rc: var(--r-SR); } .card.r-SSR { --rc: var(--r-SSR); } .card.r-UR { --rc: var(--r-UR); box-shadow: 0 0 8px var(--r-UR); }
-.card .cost { position: absolute; top: -8px; left: -8px; width: 28px; height: 28px; border-radius: 50%; background: #0c4a8a; border: 2px solid #6cc0ff; display: grid; place-items: center; font-weight: 700; }
-.card .cname { font-weight: 700; padding-left: 18px; font-size: 13px; line-height: 1.2; }
-.card .ctype { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+.card .cost { position: absolute; top: -8px; left: -8px; width: 28px; height: 28px; border-radius: 50%; background: #0c4a8a; border: 2px solid #6cc0ff; display: grid; place-items: center; font-weight: 700; z-index: 1; }
+.card .op { position: absolute; top: 12px; left: 12px; width: 18px; height: 18px; border-radius: 50%; background: #0f5450; border: 2px solid #5fe0c8; display: grid; place-items: center; font-size: 10px; font-weight: 800; z-index: 2; }
+.card .cname { font-weight: 700; padding-left: 22px; font-size: 13px; line-height: 1.2; min-height: 16px; }
+.card.k-ship .cname { padding-left: 26px; }
 .card .ckw { font-size: 11px; color: var(--gold); font-weight: 700; }
 .card .ctext { font-size: 11px; line-height: 1.35; flex: 1; white-space: pre-line; }
-.card .cstats { display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
-.card .cstats .atk { color: #ffb35c; }
-.card .cstats .hp { color: #7cf0a2; }
-.card .cstats .acts { font-size: 11px; color: var(--muted); font-weight: 400; }
-.card .gp { position: absolute; top: 18px; right: 6px; font-size: 10px; color: var(--gold); }
+.card .cfoot { display: flex; justify-content: space-between; align-items: flex-end; gap: 2px; margin-top: 2px; }
+.card .cid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.15; text-align: center; }
+.card .cfac { font-size: 9px; color: color-mix(in srgb, var(--fc) 55%, #c9d6ee); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.card .ctyp { font-size: 11px; color: #dbe5f5; font-weight: 600; }
+.card .cst { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+.card .cst.atk { background: #8a4b12; border: 2px solid #ffb35c; }
+.card .cst.hp { background: #13623a; border: 2px solid #7cf0a2; }
+.card.k-equip .cst { font-size: 11px; }
+.card .cst-empty { width: 24px; flex: none; }
 
 /* 게임 */
 .game { display: grid; grid-template-columns: 1fr 280px; gap: 12px; height: calc(100vh - 82px); }
@@ -216,13 +221,15 @@ label input, label select { color: var(--text); font-size: 14px; }
 /* 카드 크게 보기 */
 .card.big { min-height: 360px; padding: 14px; gap: 8px; cursor: default; }
 .card.big .cost { width: 44px; height: 44px; font-size: 22px; top: -12px; left: -12px; }
-.card.big .cname { font-size: 20px; padding-left: 28px; }
-.card.big .ctype { font-size: 12px; }
+.card.big .cname { font-size: 20px; padding-left: 34px; }
+.card.big.k-ship .cname { padding-left: 40px; }
+.card.big .op { width: 26px; height: 26px; top: 20px; left: 20px; font-size: 14px; }
+.card.big .cfac { font-size: 12px; }
+.card.big .ctyp { font-size: 15px; }
+.card.big .cst { width: 36px; height: 36px; font-size: 18px; }
+.card.big .cst-empty { width: 36px; }
 .card.big .ckw { font-size: 14px; }
 .card.big .ctext { font-size: 15px; line-height: 1.5; }
-.card.big .cstats { font-size: 20px; }
-.card.big .cstats .acts { font-size: 13px; }
-.card.big .gp { font-size: 12px; top: 26px; }
 
 /* 카드 정보 (1초 호버) */
 .cv-table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -292,16 +299,14 @@ label input, label select { color: var(--text); font-size: 14px; }
     linear-gradient(180deg, rgba(10,18,34,.85) 0%, rgba(10,18,34,.55) 20%, rgba(10,18,34,0) 34%, rgba(10,18,34,0) 55%, rgba(9,16,30,.95) 72%),
     var(--art) center 0 / cover no-repeat, #0e1a30;
 }
-.card.has-art .cname, .card.has-art .ctype, .card.has-art .gp { text-shadow: 0 1px 3px #000, 0 0 6px #000; }
-.card.has-art .ctype span:last-child { color: #c9d6ee; }
-.card.has-art .ctype { margin-bottom: auto; }
-.card.has-art .ckw, .card.has-art .ctext, .card.has-art .cstats { background: rgba(9,16,30,.93); margin: 0 calc(-1 * var(--pad)); padding: 2px var(--pad); }
+.card.has-art .cname { text-shadow: 0 1px 3px #000, 0 0 6px #000; margin-bottom: auto; }
+.card.has-art .ckw, .card.has-art .ctext, .card.has-art .cfoot { background: rgba(9,16,30,.93); margin: 0 calc(-1 * var(--pad)); padding: 2px var(--pad); }
 .card.has-art .ckw { padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
 .card.has-art .ckw + .ctext { padding-top: 0; }
 .card.has-art .ctext { flex: none; }
 .card.has-art .ctext:empty { display: none; }
-.card.has-art .ctype + .ctext { padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
-.card.has-art .cstats { margin-bottom: calc(-1 * var(--pad)); padding-bottom: var(--pad); border-radius: 0 0 8px 8px; }
+.card.has-art .cname + .ctext { padding-top: 4px; border-top: 1px solid rgba(255,255,255,.12); }
+.card.has-art .cfoot { margin-top: 0; padding-top: 2px; margin-bottom: calc(-1 * var(--pad)); padding-bottom: var(--pad); border-radius: 0 0 8px 8px; }
 .unit.has-art {
   background:
     linear-gradient(180deg, rgba(10,18,34,.75) 0%, rgba(10,18,34,.1) 30%, rgba(10,18,34,.1) 55%, rgba(10,18,34,.9) 85%),
@@ -311,3 +316,9 @@ label input, label select { color: var(--text); font-size: 14px; }
 .unit.has-art .ukw { margin-top: auto; }
 .unit.has-art .ucost { margin-top: 0; }
 .credit { max-width: 860px; margin: 18px auto 0; text-align: center; font-size: 11px; color: var(--muted); }
+
+/* 덱 편집 드래그 */
+.card-grid .card { cursor: grab; touch-action: pan-y; }
+.card-grid .card.drag-src { opacity: .35; }
+.deck-contents { transition: box-shadow .15s, border-color .15s; }
+.deck-contents.drop-target { border-color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold), 0 0 18px rgba(242,193,78,.35); }
