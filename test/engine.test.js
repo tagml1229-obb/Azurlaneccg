@@ -179,6 +179,22 @@ console.log('✓ 연격 / 방벽 / 정밀 / 행동 불능');
 }
 console.log('✓ 나가토 (남는 피해는 적 기함으로)');
 
+// 항모끼리는 서로 피해, 항모가 항모 아닌 함선을 치면 반격 없음
+{
+  const g = setup();
+  g.players[0].fuel = 20;
+  const mk = (id, owner, atk, hp, kw = []) => { const u = g.makeUnit(id, owner); u.summoned = false; u.atk = atk; u.hp = u.maxHp = hp; u.kw = kw; return u; };
+  const cv1 = mk('eu_lexington', 0, 2, 9); g.players[0].rear.push(cv1);
+  const cv2 = mk('mb_zeppelin', 1, 3, 9); const dd = mk('mb_z1', 1, 4, 9);
+  g.players[1].rear.push(cv2, dd);
+  g.apply(0, { type: 'attack', uid: cv1.uid, target: cv2.uid });
+  assert.strictEqual(cv2.hp, 7); assert.strictEqual(cv1.hp, 6, '항모끼리 반격');
+  cv1.attacks = 0; cv1.attacked = false;
+  g.apply(0, { type: 'attack', uid: cv1.uid, target: dd.uid });
+  assert.strictEqual(cv1.hp, 6, '항모가 일반 함선을 치면 반격 없음');
+}
+console.log('✓ 항모끼리 전투는 서로 피해');
+
 // 4) 무작위 대전 퍼징
 // 멀리건: 교체한 장수만큼 새로 뽑고, 둘 다 끝나야 1턴 시작, 그 전에는 다른 행동 불가
 {

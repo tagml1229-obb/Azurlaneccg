@@ -699,7 +699,7 @@ class Game {
     u.attacked = true;
     u.attacks++;
     this.addLog(`${u.name} → ${this.label(t)} 공격!`);
-    this.emit({ type: 'attack', p, from: u.uid, to: target });
+    this.emit({ type: 'attack', p, from: u.uid, to: target, atype: u.type });
     this.trigger([u], 'attack', () => ({ self: u, target: t }));
     if (!this.locate(u) || this.winner !== null) return;
     if (t.flag === undefined && !this.locate(t)) return; // 공격 시 효과로 목표가 이미 격침
@@ -713,10 +713,15 @@ class Game {
     }
 
     let counter = t.atk;
-    if (t.type === 'CV') counter = 0; // 항모는 반격하지 못한다
-    if (u.type === 'CV' && !t.kw.includes('방공')) counter = 0; // 항모 공격은 반격받지 않는다
+    if (!(u.type === 'CV' && t.type === 'CV')) { // 항모끼리는 서로 피해를 준다
+      if (t.type === 'CV') counter = 0; // 항모는 (항모가 아닌 상대에게) 반격하지 못한다
+      if (u.type === 'CV' && !t.kw.includes('방공')) counter = 0; // 항모 공격은 반격받지 않는다 (방공 제외)
+    }
     this.damage(t, u.atk);
-    if (counter > 0 && this.damage(u, counter, true)) this.addLog(`${u.name}이(가) 반격으로 ${counter} 피해.`);
+    if (counter > 0) {
+      this.emit({ type: 'counter', p: t.owner, from: t.uid, to: u.uid, atype: t.type });
+      if (this.damage(u, counter, true)) this.addLog(`${u.name}이(가) 반격으로 ${counter} 피해.`);
+    }
     this.cleanup();
     if (!this.locate(t) && this.locate(u)) this.trigger([u], 'kill', () => ({ self: u, trigger: t }));
   }

@@ -162,6 +162,7 @@ function enterRoom(r) {
   store.session = { code: r.code, token: r.token };
 }
 function act(action) {
+  clearArrow();
   socket.emit('game:action', action, (r) => { if (r && r.error) toast(r.error); });
   sel = null;
 }
@@ -572,17 +573,29 @@ function rectOf(ref, snap) {
 
 // ───────── 사건 연출 ─────────
 let lastEv = 0;
+// 함종별 공격 연출에서 첫 명중까지 걸리는 시간(ms)과 전체 길이
+const FX_HIT = { DD: 260, CL: 360, BB: 560, CV: 820 };
+const FX_LEN = { DD: 620, CL: 760, BB: 900, CV: 1250 };
 function eventTimes(evs) {
   // 각 사건이 몇 ms 뒤에 보일지 정하고, 함선별 마지막으로 맞은 시각을 기록한다 (격침 연출을 그 뒤로 미룸)
   let t = 0;
+  let impact = null; // 직전 공격이 명중하는 시각: 뒤따르는 피해 숫자를 여기에 맞춘다
   const hitAt = new Map();
   const plan = [];
   for (const e of evs) {
-    if (e.type === 'play') { if (e.p !== G().you) { plan.push([e, t]); t += 650; } }
-    else if (e.type === 'secret') { plan.push([e, t]); t += 650; }
-    else if (e.type === 'attack') { plan.push([e, t]); t += 420; }
-    else if (e.type === 'damage' || e.type === 'heal' || e.type === 'shield') {
-      const at = Math.max(0, t - 120);
+    if (e.type === 'play') { impact = null; if (e.p !== G().you) { plan.push([e, t]); t += 650; } }
+    else if (e.type === 'secret') { impact = null; plan.push([e, t]); t += 650; }
+    else if (e.type === 'attack') {
+      plan.push([e, t]);
+      impact = t + (FX_HIT[e.atype] || 300);
+      t += FX_LEN[e.atype] || 600;
+    } else if (e.type === 'counter') {
+      const start = Math.max(impact ?? t, (impact ?? t) + 120);
+      plan.push([e, start]);
+      impact = start + (FX_HIT[e.atype] || 300);
+      t = Math.max(t, start + (FX_LEN[e.atype] || 600));
+    } else if (e.type === 'damage' || e.type === 'heal' || e.type === 'shield') {
+      const at = impact ?? Math.max(0, t - 120);
       plan.push([e, at]);
       if (e.type === 'damage') hitAt.set(e.ref, at);
     } else plan.push([e, t]);
@@ -596,7 +609,7 @@ function playEvents(plan, snap) {
       switch (e.type) {
         case 'play': return showPlayed(e.cardId, e.kind === 'counter' ? '대응 카드를 깔았다' : e.kind === 'ship' ? '출격' : e.kind === 'equip' ? '장착' : '명령');
         case 'secret': return showPlayed(e.cardId, '대응 발동!');
-        case 'attack': return lunge(e.from, e.to, snap);
+        case 'attack': case 'counter': return fireFx(e.atype, e.from, e.to, snap);
         case 'damage': return floatNum(e.ref, `-${e.n}`, 'dmg', snap);
         case 'heal': return floatNum(e.ref, `+${e.n}`, 'heal', snap);
         case 'shield': return floatNum(e.ref, '방벽!', 'shield', snap);
@@ -607,23 +620,118 @@ function playEvents(plan, snap) {
   }
 }
 
-function lunge(from, to, snap) {
-  const el = elOf(from);
-  const a = rectOf(from, snap), b = rectOf(to, snap);
-  if (!el || !a || !b) return;
-  const dx = (b.left + b.width / 2) - (a.left + a.width / 2);
-  const dy = (b.top + b.height / 2) - (a.top + a.height / 2);
-  el.style.zIndex = 30;
-  el.animate([
-    { transform: 'none' },
-    { transform: `translate(${dx * -0.08}px, ${dy * -0.08}px) scale(1.06)`, offset: .3 },
-    { transform: `translate(${dx * 0.78}px, ${dy * 0.78}px) scale(1.1)`, offset: .62 },
-    { transform: 'none' },
-  ], { duration: 520, easing: 'ease-in-out' }).finished.then(() => { el.style.zIndex = ''; }, () => { el.style.zIndex = ''; });
+// ───────── 함종별 공격 연출 ─────────
+function fxEl(cls, x, y, html = '') {
+  const d = document.createElement('div');
+  d.className = `fx ${cls}`;
+  d.innerHTML = html;
+  d.style.left = `${x}px`; d.style.top = `${y}px`;
+  document.body.appendChild(d);
+  return d;
+}
+function fxAnim(el, frames, opt) { return el.animate(frames, { fill: 'forwards', ...opt }).finished.then(() => el.remove(), () => el.remove()); }
+// a → b 로 날아가는 탄 (arc: 위로 휘는 정도)
+function shot(a, b, { cls, dur, delay = 0, arc = 0, spread = 0 }) {
+  const ox = (Math.random() - 0.5) * spread, oy = (Math.random() - 0.5) * spread;
+  const bx = b[0] + ox, by = b[1] + oy;
+  const el = fxEl(cls, a[0], a[1]);
+  const frames = [];
+  for (let i = 0; i <= 10; i++) {
+    const k = i / 10;
+    const x = a[0] + (bx - a[0]) * k, y = a[1] + (by - a[1]) * k - Math.sin(Math.PI * k) * arc;
+    const nx = a[0] + (bx - a[0]) * (k + 0.05), ny = a[1] + (by - a[1]) * (k + 0.05) - Math.sin(Math.PI * Math.min(1, k + 0.05)) * arc;
+    const ang = Math.atan2(ny - y, nx - x) * 180 / Math.PI;
+    frames.push({ transform: `translate(${x - a[0]}px, ${y - a[1]}px) translate(-50%, -50%) rotate(${ang}deg)`, offset: k });
+  }
+  el.style.opacity = 0;
+  setTimeout(() => { el.style.opacity = 1; }, delay);
+  fxAnim(el, frames, { duration: dur, delay, easing: 'linear' });
+  return [bx, by];
+}
+function boom(x, y, size, delay = 0, kind = 'boom') {
   setTimeout(() => {
-    const t = elOf(to);
-    if (t) t.animate([{ transform: 'none' }, { transform: 'translateX(-6px) rotate(-2deg)' }, { transform: 'translateX(6px) rotate(2deg)' }, { transform: 'none' }], { duration: 260 });
-  }, 300);
+    const el = fxEl(kind, x, y);
+    el.style.width = el.style.height = `${size}px`;
+    fxAnim(el, [
+      { transform: 'translate(-50%, -50%) scale(.15)', opacity: 1 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: .95, offset: .35 },
+      { transform: 'translate(-50%, -50%) scale(1.25)', opacity: 0 },
+    ], { duration: kind === 'spark' ? 220 : size > 80 ? 700 : 450, easing: 'ease-out' });
+  }, delay);
+}
+function muzzle(x, y, size, delay = 0) { boom(x, y, size, delay, 'muzzle'); }
+function shake(el, power, delay = 0, dur = 260) {
+  if (!el) return;
+  setTimeout(() => el.animate([
+    { transform: 'none' }, { transform: `translate(${-power}px, ${power / 2}px)` }, { transform: `translate(${power}px, ${-power / 2}px)` },
+    { transform: `translate(${-power / 2}px, ${power / 3}px)` }, { transform: 'none' },
+  ], { duration: dur }), delay);
+}
+function recoil(el, a, b, dist, delay = 0) {
+  if (!el) return;
+  const dx = a[0] - b[0], dy = a[1] - b[1], l = Math.hypot(dx, dy) || 1;
+  setTimeout(() => el.animate([{ transform: 'none' }, { transform: `translate(${dx / l * dist}px, ${dy / l * dist}px)`, offset: .2 }, { transform: 'none' }], { duration: 320, easing: 'ease-out' }), delay);
+}
+function fireFx(type, from, to, snap) {
+  const ra = rectOf(from, snap), rb = rectOf(to, snap);
+  if (!ra || !rb) return;
+  const a = [ra.left + ra.width / 2, ra.top + ra.height / 2];
+  const b = [rb.left + rb.width / 2, rb.top + rb.height / 2];
+  const src = elOf(from), dst = elOf(to);
+  if (type === 'DD') {
+    // 타다당: 빠른 예광탄 연사
+    for (let i = 0; i < 6; i++) {
+      const d = i * 65;
+      muzzle(a[0] + (Math.random() - .5) * 20, a[1] - 10, 22, d);
+      const hit = shot(a, b, { cls: 'tracer', dur: 200, delay: d, spread: 34 });
+      boom(hit[0], hit[1], 26, d + 200, 'spark');
+    }
+    recoil(src, a, b, 4, 0); recoil(src, a, b, 4, 180);
+    shake(dst, 4, FX_HIT.DD, 380);
+  } else if (type === 'CL') {
+    // 펑펑: 중간 포탄 세 발
+    for (let i = 0; i < 3; i++) {
+      const d = i * 150;
+      muzzle(a[0], a[1] - 8, 40, d);
+      recoil(src, a, b, 6, d);
+      const hit = shot(a, b, { cls: 'shell', dur: 300, delay: d, arc: 40, spread: 30 });
+      boom(hit[0], hit[1], 64, d + 300);
+      shake(dst, 6, d + 300, 200);
+    }
+  } else if (type === 'BB') {
+    // 묵직한 한 발: 큰 포구 화염, 높게 휘는 큰 포탄, 큰 폭발과 화면 흔들림
+    muzzle(a[0], a[1] - 10, 90, 0);
+    recoil(src, a, b, 14, 0);
+    shake($('.board'), 3, 0, 200);
+    const hit = shot(a, b, { cls: 'bigshell', dur: 520, delay: 40, arc: 110 });
+    boom(hit[0], hit[1], 150, 560, 'bigboom');
+    boom(hit[0], hit[1], 220, 600, 'ring');
+    shake(dst, 12, 560, 420);
+    shake($('.board'), 9, 560, 450);
+  } else if (type === 'CV') {
+    // 항모: 검은 비행기 그림자 편대가 목표 위를 지나간 뒤 연속 폭발
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const ux = dx / l, uy = dy / l, px = -uy, py = ux;
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    const start = [a[0] - ux * 60, a[1] - uy * 60], end = [b[0] + ux * 320, b[1] + uy * 320];
+    [[0, 0], [-34, 28], [34, 28]].forEach(([side, back], i) => {
+      const s0 = [start[0] + px * side - ux * back, start[1] + py * side - uy * back];
+      const e0 = [end[0] + px * side - ux * back, end[1] + py * side - uy * back];
+      const el = fxEl('plane', s0[0], s0[1], ICON.방공);
+      fxAnim(el, [
+        { transform: `translate(-50%, -50%) rotate(${ang}deg) scale(.9)`, opacity: 0 },
+        { opacity: .75, offset: .15 },
+        { opacity: .75, offset: .8 },
+        { transform: `translate(${e0[0] - s0[0]}px, ${e0[1] - s0[1]}px) translate(-50%, -50%) rotate(${ang}deg) scale(1.15)`, opacity: 0 },
+      ], { duration: 1000, delay: i * 60, easing: 'cubic-bezier(.35,.1,.6,1)' });
+    });
+    for (let i = 0; i < 4; i++) {
+      const d = FX_HIT.CV + i * 110;
+      const x = b[0] + (Math.random() - .5) * 46, y = b[1] + (Math.random() - .5) * 46;
+      boom(x, y, 70, d);
+      shake(dst, 6, d, 180);
+    }
+  }
 }
 
 function floatNum(ref, text, cls, snap) {
@@ -751,6 +859,8 @@ function renderGame(prevGame) {
   $('#hint').textContent = hint;
   $('#hint').classList.toggle('hidden', !hint);
 
+  if (!(drag && drag.active) && !pending) clearArrow();
+  if (!(drag && drag.active)) $('.board').classList.remove('play-zone', 'play-hot');
   applyFlip(snap, hitAt);
   playEvents(plan, snap);
 
@@ -980,7 +1090,7 @@ function updateDrag(x, y) {
     return;
   }
   const gh = drag.ghost;
-  if (drag.mode === 'aim' && y < handTop - 10) {
+  if (drag.mode === 'aim') {
     // 대상이 있는 카드는 손 위로 올리면 화살표로 바뀐다
     gh.classList.add('aiming');
     gh.style.transform = `translate(${drag.origin.left}px, ${handTop - drag.origin.height * 0.55}px) scale(.8)`;
@@ -993,6 +1103,8 @@ function updateDrag(x, y) {
   gh.classList.remove('aiming');
   clearArrow();
   const over = y < handTop - 10;
+  $('.board').classList.toggle('play-zone', drag.mode === 'free');
+  $('.board').classList.toggle('play-hot', drag.mode === 'free' && over);
   gh.style.transform = `translate(${x - drag.origin.width / 2}px, ${y - drag.origin.height * 0.6}px) rotate(${Math.max(-8, Math.min(8, (x - drag.x0) / 40))}deg) scale(${over ? 0.85 : 1})`;
   if (drag.mode === 'place') { const gp = nearestGap($('#lane-me'), x, y); if (gp) gp.classList.add('drop-hot'); }
   if (drag.mode === 'free') gh.classList.toggle('will-play', over);
@@ -1014,6 +1126,7 @@ function finishDrag(x, y) {
   const targets = targetSet();
   const handTop = $('#hand').getBoundingClientRect().top;
   clearArrow();
+  $('.board').classList.remove('play-zone', 'play-hot');
   document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
   if (d.kind === 'unit') {
     const r = refUnder(x, y);
@@ -1059,6 +1172,7 @@ function cancelDrag() {
   const d = drag;
   drag = null;
   clearArrow();
+  $('.board').classList.remove('play-zone', 'play-hot');
   document.querySelectorAll('.drop-hot').forEach((el) => el.classList.remove('drop-hot'));
   if (d) removeGhost(d, false);
   if (sel && sel.drag) { sel = null; renderGame(); }
@@ -1129,7 +1243,7 @@ function cardDetailHTML(c, unit, h) {
     row('공격력 / 체력', unit ? `<b>${unit.atk}</b> / <b>${unit.hp}</b> <span class="muted">(카드 ${c.atk} / ${c.hp}, 최대 체력 ${unit.maxHp})</span>` : `${c.atk} / ${c.hp}`);
     row('운용 코스트', `연료 ${unit ? unit.op : c.op} <span class="muted">(이동·공격 각각)</span>`);
     const t = TYPES[c.type];
-    row('사거리', `${t.range}${c.type === 'DD' ? ' · 같은 턴에 이동과 공격 모두 가능' : ''}${c.type === 'CV' ? ' · 반격을 받지도 주지도 않음, 엄호 무시' : ''}`);
+    row('사거리', `${t.range}${c.type === 'DD' ? ' · 같은 턴에 이동과 공격 모두 가능' : ''}${c.type === 'CV' ? ' · 반격을 받지도 주지도 않음(항모끼리는 서로 피해), 엄호 무시' : ''}`);
   }
   if (c.kind === 'equip') {
     row('장착 시', `공격력 +${c.atk} / 체력 +${c.hp}${c.kw.length ? ` · ${c.kw.join(', ')} 부여` : ''}`);
@@ -1181,7 +1295,7 @@ $('#rules-body').innerHTML = `
 <tr><td>⛵ 구축함</td><td>1</td><td>같은 턴에 이동과 공격 모두 가능</td></tr>
 <tr><td>🚢 순양함</td><td>1</td><td>기준 함종</td></tr>
 <tr><td>🛳️ 전함</td><td>2</td><td>후방에서 적 후방(기함 포함)까지 공격</td></tr>
-<tr><td>✈️ 항공모함</td><td>2</td><td>공격할 때 반격을 받지 않지만, 공격받을 때 반격하지 못함. 엄호 무시</td></tr></table>
+<tr><td>✈️ 항공모함</td><td>2</td><td>공격할 때 반격을 받지 않지만, 공격받을 때 반격하지 못함. 단, 항모끼리 싸우면 서로 피해를 줌. 엄호 무시</td></tr></table>
 <p>출격한 턴에는 행동할 수 없습니다(기습 제외). 구축함 외에는 같은 턴에 이동과 공격을 함께 할 수 없습니다.</p>
 <h2>전투</h2>
 <p>함선끼리 싸우면 서로 공격력만큼 피해를 줍니다. 기함은 반격하지 않습니다.</p>
